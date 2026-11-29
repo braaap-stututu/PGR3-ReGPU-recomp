@@ -91,10 +91,10 @@ W/S throttle/brake, A/D steer). F4 or holding BACK + START opens the quit box.
 Beta: boot, menus, car purchase and races run with sound; the London race matches the console. Expect bugs. Triple
 screens and telemetry are on the launcher's tabs; VR needs a build with OpenXR and is not in this package.
 
-Licences: NOTICE.md, NOTICE-wheel.md and the licenses folder (FFmpeg LGPL, FidelityFX, DXC, ReGPU, ReXenon,
+Licences: PGR3 ReGPU is MIT-licensed (LICENSE). Third-party parts: NOTICE.md, NOTICE-wheel.md and the licenses folder (FFmpeg LGPL, FidelityFX, DXC, ReGPU, ReXenon,
 meshoptimizer, SMAA, CMAA 2, Vulkan Memory Allocator, volk).
 "@
-Copy-Item (Join-Path $root "NOTICE.md"), (Join-Path $root "NOTICE-wheel.md") $pkg
+Copy-Item (Join-Path $root "LICENSE"), (Join-Path $root "NOTICE.md"), (Join-Path $root "NOTICE-wheel.md") $pkg
 $licences = [ordered]@{
   "ffmpeg-LICENSE.txt"            = "thirdparty\ffmpeg\LICENSE.txt"
   "fidelityfx-license.md"         = "thirdparty\fidelityfx\Kits\FidelityFX\docs\license.md"
