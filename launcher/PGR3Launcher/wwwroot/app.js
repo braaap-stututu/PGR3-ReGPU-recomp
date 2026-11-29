@@ -26,6 +26,7 @@ const PLAY_BUTTONS = [["launch", "Play"], ["tri-launch", "Play on triple screens
 if (host) host.addEventListener("message", (e) => {
   const m = e.data
   if (m.event === "benchmark") return benchProgress(m.data)
+  if (m.event === "icon") { $("mark-img").src = "title.png?" + Date.now(); return } // (made from the game files just now)
   const p = pending.get(m.id)
   if (!p) return
   pending.delete(m.id)

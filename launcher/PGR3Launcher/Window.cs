@@ -22,11 +22,13 @@ public static class Web
             .SetContextMenuEnabled(false)
             .SetDevToolsEnabled(System.Diagnostics.Debugger.IsAttached || Environment.GetEnvironmentVariable("PGR3_LAUNCHER_DEVTOOLS") == "1")
             .SetJavascriptClipboardAccessEnabled(true)
-            .SetTemporaryFilesPath(Path.Combine(Path.GetTempPath(), "PGR3Launcher-webview"))
+            .SetTemporaryFilesPath(Paths.WebViewData)
             .RegisterCustomSchemeHandler("https", Serve);
-        // The game's title icon (pgr3.ico, made at build time from the player's game files: tools\launcher_icon.ps1).
+        // The game's title icon: pgr3.ico beside the launcher (made at build time in a source checkout:
+        // tools\launcher_icon.ps1), else the one the launcher made from the player's default.xex (GameIcon.cs).
         var icon = Path.Combine(AppContext.BaseDirectory, "pgr3.ico");
         if (File.Exists(icon)) w.SetIconFile(icon);
+        else if (GameIcon.Ready) w.SetIconFile(GameIcon.Ico);
         w.Load(new Uri(Base + page));
         return w;
     }
@@ -48,6 +50,12 @@ public static class Web
             _ => "application/octet-stream",
         };
         var full = Path.GetFullPath(Path.Combine(root, rel));
+        // The header's title.png: the build's copy in wwwroot, else the one made from the player's game (GameIcon.cs).
+        if (rel == "title.png" && !File.Exists(full) && GameIcon.Ready)
+        {
+            contentType = "image/png";
+            try { return File.OpenRead(GameIcon.Png); } catch { return null; }
+        }
         if (!full.StartsWith(Path.GetFullPath(root) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || !File.Exists(full)) return null;
         try { return contentType == "text/html" ? Stamped(full, root) : File.OpenRead(full); } catch { return null; }
     }
@@ -71,6 +79,7 @@ public sealed class Shell(PhotinoWindow window)
     public void Send(string json) => window.SendWebMessage(json);
     public void OnMessage(Action<string> handler) => window.RegisterWebMessageReceivedHandler((_, text) => handler(text));
     public Task<string[]?> PickFolder(string title, string? start) => window.ShowOpenFolderAsync(title, start, false)!;
+    public void SetIcon(string ico) => window.Invoke(() => window.SetIconFile(ico));
 }
 
 /// <summary>Opening folders and message boxes.</summary>

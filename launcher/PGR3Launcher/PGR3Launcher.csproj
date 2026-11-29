@@ -30,12 +30,13 @@
 
   <!-- The game's own title icon as the launcher's (exe, window and the page's header). It is game data, so it is made on
        the player's machine from their decrypted executable (out\pgr3_base.bin) by tools\launcher_icon.ps1 into
-       out\launcher-icon (gitignored) and never committed. Without it the launcher builds as before, with its P3 mark. -->
+       out\launcher-icon (gitignored) and never committed. Without it the launcher builds as before, with its P3 mark.
+       -p:Pgr3NoGameIcon=true leaves it out (tools\package.ps1: a release must not carry game data). -->
   <PropertyGroup>
     <Pgr3Root>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\..\..'))</Pgr3Root>
     <Pgr3IconDir>$(Pgr3Root)\out\launcher-icon</Pgr3IconDir>
   </PropertyGroup>
-  <Target Name="Pgr3GameIcon" BeforeTargets="PrepareForBuild">
+  <Target Name="Pgr3GameIcon" BeforeTargets="PrepareForBuild" Condition="'$(Pgr3NoGameIcon)' != 'true'">
     <Exec Condition="!Exists('$(Pgr3IconDir)\pgr3.ico') And Exists('$(Pgr3Root)\out\pgr3_base.bin')" ContinueOnError="true"
           Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(Pgr3Root)\tools\launcher_icon.ps1&quot;" />
     <PropertyGroup Condition="Exists('$(Pgr3IconDir)\pgr3.ico')">

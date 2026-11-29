@@ -40,13 +40,21 @@ public static class Paths
     /// <summary>PGR3_GAME_DIR, else the folder chosen in the launcher, else the default.</summary>
     public static string GameDir => Env("PGR3_GAME_DIR") ?? (GameSettings.Load().GameFolder is { Length: > 0 } g ? g : GameDirDefault);
     public static bool GameDirFromEnv => Env("PGR3_GAME_DIR") is not null;
-    /// <summary>PGR3_USER_DIR (launcher.cmd sets out\user, as play.cmd does), else Documents\pgr3 as pgr3.exe picks it
-    /// (src/user_dir.cpp).</summary>
+    /// <summary>The portable release (tools\package.ps1): a portable.txt beside pgr3.exe keeps everything in the
+    /// install folder: saves, settings and caches in user\, the log in user\run, the launcher's web view data in
+    /// user\webview. pgr3.exe makes the same choice by itself (src/user_dir.cpp).</summary>
+    public static readonly bool Portable = File.Exists(Path.Combine(Root, "portable.txt"));
+    /// <summary>PGR3_USER_DIR (launcher.cmd sets out\user, as play.cmd does), else the install's user\ when portable,
+    /// else Documents\pgr3 as pgr3.exe picks it (src/user_dir.cpp).</summary>
     public static readonly string User = Env("PGR3_USER_DIR") is { } u ? Path.GetFullPath(u)
+        : Portable ? Path.Combine(Root, "user")
         : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "pgr3");
     public static string SettingsFile => Path.Combine(User, "settings.ini");
-    /// <summary>Where pgr3.exe runs, so pgr3.log and the debug server's out\ folders land where play.cmd puts them.</summary>
-    public static string RunDir => Path.Combine(Root, "out", "run");
+    /// <summary>Where pgr3.exe runs, so pgr3.log and the debug server's out\ folders land where play.cmd puts them
+    /// (portable: user\run).</summary>
+    public static string RunDir => Portable ? Path.Combine(User, "run") : Path.Combine(Root, "out", "run");
+    /// <summary>WebView2's data (cache, local storage): the user folder when portable, else the temp folder.</summary>
+    public static string WebViewData => Portable ? Path.Combine(User, "webview") : Path.Combine(Path.GetTempPath(), "PGR3Launcher-webview");
     public static string Log => Path.Combine(RunDir, "pgr3.log");
 
     static string? Env(string name) => Environment.GetEnvironmentVariable(name) is { Length: > 0 } v ? v : null;

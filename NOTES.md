@@ -67,7 +67,26 @@ main fast-forwarded 0de5c6c -> 0f72dc6 (the Deck's sessions 6-10), then the user
     without OpenXR, the exe and window carry the icon, a build without out\pgr3_base.bin still works (P3 mark). The
     user's out\user\settings.ini was not touched (same hash before and after). **Not done:** a real triple-screen or
     VR run from the launcher; the user's look at it.
-  - FM3: not ported (the user: skip FM3). FM3's GitHub main got its own main-menu EXIT with a YES / NO pop-up on
+  - FM3: not ported (the user: skip FM3).
+- **Portable beta release (2026-11-29, the user: "draft a beta release now", "make it FULLY portable").**
+  - `tools\package.ps1 [-Version 0.4.0-beta] [-NoBuild]`: ninja build\rel (refuses unless it is the Vulkan build),
+    the launcher published self-contained (single compressed exe + Photino.Native.dll + WebView2Loader.dll, no .NET
+    install, nothing unpacked to %TEMP%), pgr3.exe and its DLLs (vk FidelityFX, FFmpeg, DXC), portable.txt, README.txt,
+    game\PUT THE GAME HERE.txt, NOTICE.md, NOTICE-wheel.md, licenses\ (13 files). Out: out\release\PGR3-ReGPU-<v>-win-x64
+    (+ .zip, 124 MB). Throws on game data in the folder (xex/iso/bin/pdb, settings.ini, the title icon).
+  - **Portable mode:** portable.txt beside pgr3.exe -> user folder = <exe folder>\user (src/user_dir.cpp; PGR3_USER_DIR
+    still wins); the launcher's Paths.Portable: user\, the log in user\run, WebView2 data in user\webview.
+  - **The icon in a release:** the package is built with -p:Pgr3NoGameIcon=true (no game data shipped); the launcher
+    makes title.png + pgr3.ico in user\launcher from the player's default.xex on first run (launcher GameIcon.cs: XEX2
+    session key with the retail key, AES-CBC, basic compression, XDBF image 0x8000; same bytes as launcher_icon.ps1's),
+    then sets the window icon and the header. The packaged exe file itself has no game icon.
+  - NOTICE.md / NOTICE-wheel.md added to the repo (src/ already pointed at them; adapted from the FM3 repo's).
+  - Checked: the zip extracted to a clean scratch folder, its launcher started (PGR3_GAME_DIR pointed at game\disc,
+    PGR3_MINIMIZED): paths all inside the folder, icon made (same hash), Play started the packaged pgr3.exe, first boot
+    compiled its shaders and ran the menus at 60 fps (debug server status), 0 errors in the log; nothing written to
+    Documents\pgr3 or %TEMP%\.net. Not checked: another PC (WebView2/Vulkan missing), a race from the package.
+  - Draft GitHub release v0.4.0-beta (pre-release, not published) with the zip. The repo has no LICENSE of its own:
+    the user's call before publishing. FM3's GitHub main got its own main-menu EXIT with a YES / NO pop-up on
     28 Nov (PR 7, src/hooks/quit_menu.cpp); the FM3 checkout on this PC is 2 commits behind it, not pulled.
 
 **Session 9 (2026-11-27, Deck): the race glitches are fixed; a write-watch crash fixed.**

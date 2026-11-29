@@ -112,8 +112,21 @@ public sealed class Bridge
         fromPage.Save();
     }
 
-    static object State()
+    // The game's title icon, made from the game folder's default.xex once (GameIcon.cs; tried once per game folder).
+    string? _iconTried;
+    void EnsureIcon()
     {
+        var bundled = File.Exists(Path.Combine(AppContext.BaseDirectory, "pgr3.ico"));
+        if (bundled || GameIcon.Ready || _iconTried == Paths.GameDir) return;
+        _iconTried = Paths.GameDir;
+        if (!GameIcon.Ensure(Paths.GameDir)) return;
+        _window.SetIcon(GameIcon.Ico);
+        Post(new { @event = "icon" });
+    }
+
+    object State()
+    {
+        EnsureIcon();
         var settings = GameSettings.Load();
         return new
         {

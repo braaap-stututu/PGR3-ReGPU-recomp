@@ -8,9 +8,9 @@
 <body>
   <header class="top">
     <div class="brand">
-      <!-- The game's own title icon (title.png, made at build time from the player's game files: tools\launcher_icon.ps1);
-           the plain P3 mark stays when it isn't there. -->
-      <img class="mark" id="mark-img" src="title.png" alt="" hidden onload="this.hidden = false; document.getElementById('mark-svg').remove()">
+      <!-- The game's own title icon (title.png: made at build time in a source checkout, tools\launcher_icon.ps1, else by
+           the launcher from the player's default.xex, GameIcon.cs); the plain P3 mark stays until it is there. -->
+      <img class="mark" id="mark-img" src="title.png" alt="" hidden onload="this.hidden = false; document.getElementById('mark-svg')?.remove()">
       <svg class="mark" id="mark-svg" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="8" fill="#242324"/><text x="20" y="27" text-anchor="middle" font-family="Segoe UI, sans-serif" font-weight="800" font-size="18" fill="#ff4f4c">P3</text></svg>
       <div>
         <div class="logo">PGR3:<span>ReGPU</span></div>
