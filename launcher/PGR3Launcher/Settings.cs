@@ -98,12 +98,51 @@ public sealed class GameSettings
     public bool PerfLog { get; set; }                  // REGPU_PERF: frame timings in pgr3.log (costs the draw thread)
     public bool DrawWorkers { get; set; }              // PGR3_DRAW_THREAD_PIECES (slower here: session 4)
     public bool DebugServer { get; set; } = true;      // REGPU_DEBUG on port 7342 (tools\pgr3ctl.ps1)
+    public bool QuitBox { get; set; } = true;          // quit_box; off: PGR3_NO_QUIT_PROMPT (src/quit_prompt.cpp: F4, or BACK + START held)
+    public bool PinThreads { get; set; }               // pin_threads: PGR3_PIN=auto (src/kernel/thread.cpp; slower on the Deck, session 10)
     public string GameFolder { get; set; } = "";       // launcher only: empty = Paths.GameDirDefault
+
+    // The VR tab (session 7's head tracking; the FM3 launcher's scheme): the headset mode its Play button starts
+    // (PGR3_VR for that run) and that run's resolution ("same" = the Graphics tab's), kept as vr_mode / vr_resolution.
+    // settings.ini's vr itself stays off, so a start without the VR tab (Play, play.cmd) is a normal one.
+    public string VrMode { get; set; } = "cockpit";
+    public string VrResolution { get; set; } = "same";
+    // vr_pace: the frame cap follows the headset's display rate in the head-tracked modes (read by the game; on by default).
+    public bool VrPace { get; set; } = true;
+
+    // The Triple screens tab. Like VR, triple screen is on only for runs started there (PGR3_TRIPLE, PGR3_RESOLUTION and
+    // PGR3_FULLSCREEN for that run; settings.ini's triple stays 0): its resolution ("same" = the Graphics tab's; normally
+    // the three screens together) and fullscreen. The layout is read by the game (triple_* keys, src/gpu_host.cpp ->
+    // src/hooks/triple_screen.cpp): triple_mode auto (triple_fov: each screen's vertical field of view in degrees, "0" =
+    // the camera's own) or physical (screen diagonal in inches, eye distance in cm, bezel and gap in mm, each side
+    // screen's angle from the centre screen's plane in degrees, 0 = facing the eye).
+    public string TripleResolution { get; set; } = "same";
+    public bool TripleFullscreen { get; set; } = true;
+    public string TripleFov { get; set; } = "0";
+    public string TripleMode { get; set; } = "auto";
+    public double TripleDiag { get; set; } = 27;
+    public double TripleDist { get; set; } = 60;
+    public double TripleBezelMm { get; set; }
+    public double TripleGapMm { get; set; }
+    public double TripleAngleLeft { get; set; }
+    public double TripleAngleRight { get; set; }
+
+    // Telemetry (session 7, src/hooks/telemetry.cpp): Forza "Data Out" packets over UDP. settings.ini telemetry=<ip>:<port>
+    // while on and "off" otherwise; the address is kept in telemetry_target (launcher only) so switching it off keeps it.
+    public bool Telemetry { get; set; }
+    public string TelemetryTarget { get; set; } = DefaultTelemetryTarget;
+    public string TelemetryFormat { get; set; } = "fm7"; // telemetry_format: fm7 (311 bytes) | fh (Forza Horizon 4/5, 324 bytes)
+    public int TelemetryHz { get; set; } = 60;            // telemetry_hz: packets a second at most; 0 = every world update
+    public const string DefaultTelemetryTarget = "127.0.0.1:5300";
 
     static readonly string[] Known = ["profile", "renderer", "gpu", "resolution", "aspect", "fullscreen", "vsync", "max_fps", "msaa", "aa", "ssaa", "eqaa",
         "upscaler", "upscale_quality", "sharpness", "language", "perf_preset", "fps_panel", "perf_log_light", "aniso_from_game",
         "shader_compiler", "vram_upload_ring", "async_present", "anisotropy", "hide_shader_overlay", "timer", "perf_log", "draw_workers",
-        "debug_server", "game_folder"];
+        "debug_server", "quit_box", "pin_threads", "game_folder",
+        "vr", "vr_mode", "vr_resolution", "vr_pace",
+        "triple", "triple_resolution", "triple_fullscreen", "triple_fov", "triple_mode", "triple_diag", "triple_dist", "triple_bezel_mm",
+        "triple_gap_mm", "triple_angle_left", "triple_angle_right",
+        "telemetry", "telemetry_target", "telemetry_format", "telemetry_hz"];
 
     public static GameSettings Load()
     {
@@ -143,9 +182,46 @@ public sealed class GameSettings
                 case "perf_log": s.PerfLog = v == "1"; break;
                 case "draw_workers": s.DrawWorkers = v == "1"; break;
                 case "debug_server": s.DebugServer = v != "0"; break;
+                case "quit_box": s.QuitBox = v != "0"; break;
+                case "pin_threads": s.PinThreads = v == "1"; break;
                 case "game_folder": s.GameFolder = v; break;
+                // (A hand-written vr=<mode> from before the launcher had the tab: taken as the tab's mode.)
+                case "vr": if (Options.VrModes.Any(x => x.Value == v)) s.VrMode = v; break;
+                case "vr_mode": s.VrMode = Options.VrModes.Any(x => x.Value == v) ? v : "cockpit"; break;
+                case "vr_resolution": s.VrResolution = RunResolution(v); break;
+                case "vr_pace": s.VrPace = v != "0"; break;
+                case "triple_resolution": s.TripleResolution = RunResolution(v); break;
+                case "triple_fullscreen": s.TripleFullscreen = v != "0"; break;
+                case "triple_fov": s.TripleFov = Options.TripleFov.Any(x => x.Value == v) ? v : "0"; break;
+                case "triple_mode": s.TripleMode = v == "physical" ? "physical" : "auto"; break;
+                case "triple_diag": s.TripleDiag = Num(v, 27, 10, 100); break;
+                case "triple_dist": s.TripleDist = Num(v, 60, 20, 300); break;
+                case "triple_bezel_mm": s.TripleBezelMm = Num(v, 0, 0, 100); break;
+                case "triple_gap_mm": s.TripleGapMm = Num(v, 0, 0, 300); break;
+                case "triple_angle_left": s.TripleAngleLeft = Num(v, 0, 0, 89); break;
+                case "triple_angle_right": s.TripleAngleRight = Num(v, 0, 0, 89); break;
+                case "telemetry_target": if (!s.Telemetry) s.TelemetryTarget = Target(v); break;
+                case "telemetry":
+                    s.Telemetry = v is not ("" or "0" or "off");
+                    if (s.Telemetry) s.TelemetryTarget = Target(v);
+                    break;
+                case "telemetry_format": s.TelemetryFormat = v is "fh" or "fh4" or "fh5" ? "fh" : "fm7"; break;
+                case "telemetry_hz": s.TelemetryHz = int.TryParse(v, out var hz) && Options.TelemetryRates.Any(x => x.Value == hz) ? hz : 60; break;
             }
         return s;
+    }
+
+    static double Num(string v, double fallback, double min, double max) =>
+        double.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d) ? Math.Clamp(d, min, max) : fallback;
+
+    /// <summary>A VR or triple-screen run's resolution: "same" (the Graphics tab's) or WIDTHxHEIGHT.</summary>
+    static string RunResolution(string v) => System.Text.RegularExpressions.Regex.IsMatch(v, @"^\d{3,5}x\d{3,5}$") ? v : "same";
+
+    /// <summary>The telemetry address as the game reads it: an IPv4 address, a port, or both ("127.0.0.1:5300").</summary>
+    static string Target(string v)
+    {
+        var t = new string(v.Where(c => char.IsAsciiDigit(c) || c is '.' or ':').Take(21).ToArray());
+        return t.Length > 0 ? t : DefaultTelemetryTarget;
     }
 
     public void Save()
@@ -166,6 +242,17 @@ public sealed class GameSettings
         sb.Append($"fps_panel={B(FpsPanel)}\nperf_log_light={B(PerfLogLight)}\naniso_from_game={B(AnisoFromGame)}\nvram_upload_ring={B(VramUploadRing)}\nasync_present={B(AsyncPresent)}\n");
         sb.Append(DxcShaders ? "shader_compiler=dxc\n" : "shader_compiler=fxc\n");
         sb.Append($"anisotropy={B(Anisotropy)}\nhide_shader_overlay={B(HideShaderOverlay)}\ntimer={B(Timer)}\nperf_log={B(PerfLog)}\ndraw_workers={B(DrawWorkers)}\ndebug_server={B(DebugServer)}\n");
+        sb.Append($"quit_box={B(QuitBox)}\npin_threads={B(PinThreads)}\n");
+        // vr and triple stay off in the file: the VR and Triple screens tabs' Play buttons turn them on for their runs.
+        sb.Append($"vr=off\nvr_mode={(Options.VrModes.Any(x => x.Value == VrMode) ? VrMode : "cockpit")}\nvr_resolution={RunResolution(VrResolution)}\nvr_pace={B(VrPace)}\n");
+        string N(double d) => Math.Round(d, 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        sb.Append($"triple=0\ntriple_resolution={RunResolution(TripleResolution)}\ntriple_fullscreen={B(TripleFullscreen)}\n");
+        sb.Append($"triple_fov={(Options.TripleFov.Any(x => x.Value == TripleFov) ? TripleFov : "0")}\ntriple_mode={(TripleMode == "physical" ? "physical" : "auto")}\n");
+        sb.Append($"triple_diag={N(Math.Clamp(TripleDiag, 10, 100))}\ntriple_dist={N(Math.Clamp(TripleDist, 20, 300))}\ntriple_bezel_mm={N(Math.Clamp(TripleBezelMm, 0, 100))}\ntriple_gap_mm={N(Math.Clamp(TripleGapMm, 0, 300))}\n");
+        sb.Append($"triple_angle_left={N(Math.Clamp(TripleAngleLeft, 0, 89))}\ntriple_angle_right={N(Math.Clamp(TripleAngleRight, 0, 89))}\n");
+        var target = Target(TelemetryTarget ?? "");
+        sb.Append($"telemetry_target={target}\ntelemetry={(Telemetry ? target : "off")}\ntelemetry_format={(TelemetryFormat == "fh" ? "fh" : "fm7")}\n");
+        sb.Append($"telemetry_hz={(Options.TelemetryRates.Any(x => x.Value == TelemetryHz) ? TelemetryHz : 60)}\n");
         sb.Append($"game_folder={new string(GameFolder.Where(c => !char.IsControl(c)).ToArray()).Trim()}\n");
         foreach (var (k, v) in keep) sb.Append($"{k}={v}\n");
         Directory.CreateDirectory(Paths.User);
@@ -202,6 +289,26 @@ public static class Options
     public static readonly (string Value, string Name)[] Upscalers = [("off", "Off (native)"), ("fsr1", "FSR 1 (any graphics card)"), ("fsr3", "FSR 3 (any graphics card)"), ("fsr4", "FSR 4 (RX 9000; else FSR 3)"), ("bilinear", "Bilinear (fastest, softer)"), ("xess", "XeSS (Intel; any recent graphics card)")];
     public static readonly (int Value, string Name)[] Upscale = [(0, "Native (anti-aliasing only)"), (1, "Quality"), (2, "Balanced"), (3, "Performance"), (4, "Ultra performance")];
     public static readonly (int Value, string Name)[] Sharpening = [(0, "Off"), (25, "Low"), (50, "Medium"), (75, "High"), (100, "Maximum")];
+    // The VR, Triple screens and Telemetry choices (sessions 7 and 11).
+    public static readonly (string Value, string Name)[] VrModes = [("cockpit", "Head-tracked cockpit"), ("stereo", "Stereo cockpit (3D)"), ("screen", "Virtual screen")];
+    public static readonly (string Value, string Name)[] TripleFov = [("0", "Auto (the camera's own, narrowed to fit)"), ("20", "20 degrees"), ("25", "25 degrees"), ("30", "30 degrees"), ("35", "35 degrees"), ("40", "40 degrees")];
+    public static readonly (string Value, string Name)[] TelemetryFormats = [("fm7", "Forza Motorsport 7 (311 bytes)"), ("fh", "Forza Horizon 4 / 5 (324 bytes)")];
+    public static readonly (int Value, string Name)[] TelemetryRates = [(30, "30 a second"), (60, "60 a second"), (120, "120 a second"), (0, "Every frame")];
+
+    /// <summary>Resolutions for the Triple screens tab: the display's modes (an Eyefinity/Surround desktop lists its
+    /// whole width) and three of each 16:9 mode side by side.</summary>
+    public static List<string> TripleResolutions()
+    {
+        var set = new HashSet<(int, int)>();
+        foreach (var r in Resolutions())
+        {
+            var p = r.Split('x');
+            if (p.Length != 2 || !int.TryParse(p[0], out var w) || !int.TryParse(p[1], out var h)) continue;
+            set.Add((w, h));
+            if (w * 9 == h * 16) set.Add((w * 3, h));
+        }
+        return set.Where(m => m.Item1 * 9 >= m.Item2 * 40).OrderBy(m => (long)m.Item1 * m.Item2).Select(m => $"{m.Item1}x{m.Item2}").ToList();
+    }
 
     // ---- Graphics cards (DXGI): the game picks one by a part of its name (REGPU_ADAPTER; settings.ini gpu=).
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
@@ -332,9 +439,18 @@ public static class Game
         catch { return true; }
     });
 
-    /// <summary>Starts pgr3.exe; `extra` adds environment variables for this run (the benchmark's). The caller disposes it.</summary>
-    public static Process? Launch(IReadOnlyDictionary<string, string>? extra = null, string? userDir = null)
+    public static readonly string[] Modes = ["normal", "vr", "triple"];
+
+    /// <summary>Whether this pgr3.exe build can drive a headset: CMake copies openxr_loader.dll beside it when it is built
+    /// with OpenXR (thirdparty\openxr); without it ReGPU's VR is a stub that only logs.</summary>
+    public static bool VrBuilt => Path.GetDirectoryName(Paths.Exe) is { } dir && File.Exists(Path.Combine(dir, "openxr_loader.dll"));
+
+    /// <summary>Starts pgr3.exe; `extra` adds environment variables for this run (the benchmark's). The caller disposes it.
+    /// `mode`: "normal" (the Play tab: no VR, no triple screen), "vr" (the VR tab's headset mode and resolution),
+    /// "triple" (the Triple screens tab's resolution and fullscreen).</summary>
+    public static Process? Launch(IReadOnlyDictionary<string, string>? extra = null, string? userDir = null, string mode = "normal")
     {
+        if (mode == "vr" && !VrBuilt) throw new InvalidOperationException("This pgr3.exe was built without headset support (no openxr_loader.dll beside it).");
         if (!File.Exists(Paths.Exe)) throw new InvalidOperationException($"pgr3.exe isn't at {Paths.Exe}.");
         if (!File.Exists(Path.Combine(Paths.GameDir, "default.xex"))) throw new InvalidOperationException("No game files yet: choose the game folder (the extracted disc) on the Play tab.");
         if (Running) throw new InvalidOperationException("The game is already running.");
@@ -351,6 +467,14 @@ public static class Game
         if (!settings.Timer) psi.Environment["PGR3_NO_TIMER"] = "1";
         if (settings.PerfLog) psi.Environment["REGPU_PERF"] = "1";
         if (settings.DrawWorkers) psi.Environment["PGR3_DRAW_THREAD_PIECES"] = "1";
+        if (!settings.QuitBox) psi.Environment["PGR3_NO_QUIT_PROMPT"] = "1";
+        if (settings.PinThreads) psi.Environment["PGR3_PIN"] = "auto";
+        // This run's mode (the game reads PGR3_VR, PGR3_TRIPLE, PGR3_RESOLUTION and PGR3_FULLSCREEN before settings.ini).
+        psi.Environment["PGR3_VR"] = mode == "vr" ? settings.VrMode : "off";
+        psi.Environment["PGR3_TRIPLE"] = mode == "triple" ? "1" : "0";
+        var res = mode == "vr" ? settings.VrResolution : mode == "triple" ? settings.TripleResolution : "same";
+        if (res != "same") psi.Environment["PGR3_RESOLUTION"] = res;
+        if (mode == "triple") psi.Environment["PGR3_FULLSCREEN"] = settings.TripleFullscreen ? "1" : "0";
         // The live debug server (127.0.0.1 only, tools\pgr3ctl.ps1); 7341 is left to FM3 builds.
         if (settings.DebugServer)
         {

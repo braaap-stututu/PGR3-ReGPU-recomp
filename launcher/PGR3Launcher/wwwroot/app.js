@@ -1,13 +1,13 @@
 "use strict"
 // The launcher's page: state from the host (Bridge.cs) drawn; every change saved back to settings.ini.
-// Ported from the FM3 launcher's app.js, cut to PGR3's tabs (Play, Graphics, Settings).
+// Ported from the FM3 launcher's app.js, cut to PGR3's tabs (Play, Graphics, Triple screens, VR, Settings).
 
 const $ = (id) => document.getElementById(id)
 let state = null
 let customFps = false
 let nextId = 1
 const pending = new Map()
-const PAGES = ["play", "graphics", "settings"]
+const PAGES = ["play", "graphics", "triple", "vr", "settings"]
 const PRESETS = [
   { value: "off", name: "Off", note: "Everything drawn as the console does." },
   { value: "mild", name: "Mild", note: "The 3D scene drawn at half size (upscaled with FSR 1) and 4x texture filtering." },
@@ -16,7 +16,10 @@ const PRESETS = [
   { value: "potato", name: "Potato", note: "Full resolution: faster shaders (same picture), tiny far objects skipped, no texture filtering boost. Made for integrated GPUs." },
   { value: "auto", name: "Auto", note: "Potato on an integrated GPU (built into the processor), Off on a graphics card." },
 ]
-const SWITCHES = ["vsync", "eqaa", "anisotropy", "anisoFromGame", "hideShaderOverlay", "fpsPanel", "timer", "debugServer", "perfLog", "perfLogLight", "vramUploadRing", "drawWorkers", "dxcShaders", "asyncPresent"]
+const SWITCHES = ["vsync", "eqaa", "anisotropy", "anisoFromGame", "hideShaderOverlay", "fpsPanel", "timer", "debugServer", "perfLog", "perfLogLight", "vramUploadRing", "drawWorkers", "dxcShaders", "asyncPresent",
+  "quitBox", "pinThreads", "vrPace", "telemetry"]
+// The Play buttons: the Play tab's (no VR, no triple screen) and the Triple screens / VR tabs' own.
+const PLAY_BUTTONS = [["launch", "Play"], ["tri-launch", "Play on triple screens"], ["vr-launch", "Play in VR"]]
 
 // ---- host calls
 
@@ -193,6 +196,24 @@ function render() {
   $("perfPreset-v").textContent = PRESETS[preset].name
   $("perfPreset-note").textContent = PRESETS[preset].note
 
+  // VR and Triple screens pages: their own runs' resolutions ("same" = the Graphics tab's)
+  {
+    const same = [{ value: "same", name: `Same as Graphics (${set.resolution.replace("x", " × ")})` }]
+    const list = (all, now) => same.concat([...new Set(now && now !== "same" ? [...all, now] : all)].map((r) => ({ value: r, name: r.replace("x", " × ") })))
+    fill($("vrMode"), o.vrModes, set.vrMode)
+    fill($("vrResolution"), list(o.resolutions, set.vrResolution), set.vrResolution)
+    fill($("tri-res-pick"), list(o.tripleResolutions, set.tripleResolution), set.tripleResolution)
+    fill($("tripleFov"), o.tripleFov, set.tripleFov)
+    $("tri-full").classList.toggle("on", !!set.tripleFullscreen)
+    $("vr-missing").hidden = s.checks.openxr
+  }
+
+  // telemetry (Settings page)
+  fill($("telemetryFormat"), o.telemetryFormats, set.telemetryFormat)
+  fill($("telemetryHz"), o.telemetryRates, set.telemetryHz)
+  if (document.activeElement !== $("telemetryTarget")) $("telemetryTarget").value = set.telemetryTarget
+  for (const id of ["telemetryTargetField", "telemetryFormatField", "telemetryHzField"]) $(id).classList.toggle("off", !set.telemetry)
+
   // play page
   fill($("language"), o.languages, set.language)
   const named = (list, v) => (list.find((m) => m.value === v) || { name: "Off" }).name
@@ -213,6 +234,8 @@ function render() {
   if (preset) line("Speed preset", PRESETS[preset].name)
   const testing = [set.timer ? "timer" : "", set.debugServer ? "debug server" : "", set.perfLog ? "performance log" : "", set.perfLogLight ? "light performance log" : ""].filter(Boolean)
   if (testing.length) line("Testing", testing.join(", "))
+  if (set.telemetry) line("Telemetry", `to ${set.telemetryTarget}`)
+  if (!set.quitBox) line("Quit box", "off")
 
   const cl = $("checklist")
   cl.replaceChildren()
@@ -222,10 +245,12 @@ function render() {
   item(s.checks.game, s.checks.game ? "Game files found" : "Game files missing: choose the game folder")
   item(s.shaders.exists, s.shaders.exists ? `Shaders compiled (${s.shaders.shaders.toLocaleString()})` : "The first start compiles shaders (a few minutes)")
   if (!benchBusy) {
-    $("launch").disabled = !s.checks.exe || !s.checks.game || s.checks.running
-    $("bench-run").disabled = !s.checks.exe || !s.checks.game || s.checks.running || !s.checks.benchmark
+    const cant = !s.checks.exe || !s.checks.game || s.checks.running
+    $("launch").disabled = $("tri-launch").disabled = cant
+    $("vr-launch").disabled = cant || !s.checks.openxr // (a build without OpenXR can't drive a headset)
+    $("bench-run").disabled = cant || !s.checks.benchmark
   }
-  $("launch").textContent = s.checks.running ? "Running" : "Play"
+  for (const [id, label] of PLAY_BUTTONS) $(id).textContent = s.checks.running ? "Running" : label
   if (!s.checks.benchmark) $("bench-hint").textContent = "The benchmark needs the test route's profile (out\\bench\\baseline and out\\user-route, made by tools\\benchmark.ps1 in a source checkout)."
 
   // game tile
@@ -236,6 +261,7 @@ function render() {
     if (s.paths.gameFromEnv) $(id).dataset.tip = "PGR3_GAME_DIR is set: it decides the game folder."
   }
   renderTile()
+  if (window.tripleRender) tripleRender() // the Triple screens page (triple.js)
 
   // settings page
   const st = $("shader-stats")
@@ -330,6 +356,19 @@ $("sharpening").onchange = (e) => change({ sharpening: +e.target.value })
 $("language").onchange = (e) => change({ language: +e.target.value })
 $("display").onclick = (e) => { const b = e.target.closest("button"); if (b) change({ fullscreen: b.dataset.full === "1" }) }
 for (const k of SWITCHES) $(k).onclick = () => change({ [k]: !state.settings[k] })
+$("vrMode").onchange = (e) => change({ vrMode: e.target.value })
+$("vrResolution").onchange = (e) => change({ vrResolution: e.target.value })
+$("tri-res-pick").onchange = (e) => change({ tripleResolution: e.target.value })
+$("tri-full").onclick = () => change({ tripleFullscreen: !state.settings.tripleFullscreen })
+$("tripleFov").onchange = (e) => change({ tripleFov: e.target.value })
+$("telemetryFormat").onchange = (e) => change({ telemetryFormat: e.target.value })
+$("telemetryHz").onchange = (e) => change({ telemetryHz: +e.target.value })
+// An IPv4 address, a port, or both; anything else goes back to the default (the host cleans it the same way).
+$("telemetryTarget").onchange = (e) => {
+  const t = e.target.value.replace(/[^0-9.:]/g, "").slice(0, 21) || "127.0.0.1:5300"
+  e.target.value = t
+  change({ telemetryTarget: t })
+}
 
 $("gameBrowse").onclick = () => runTile(async () => {
   const before = state.paths.gameDir
@@ -350,22 +389,28 @@ $("gameCheck").onclick = () => runTile(async () => {
 
 // ---- actions
 
-$("launch").onclick = () => guarded(async () => {
-  const status = $("status")
-  $("launch").disabled = true
-  status.className = "status"
-  status.textContent = state.shaders.exists ? "Starting…" : "Starting: the first start compiles shaders."
-  try {
-    await call("launch", { settings: { ...state.settings } })
-    status.className = "status done"
-    status.textContent = "Game started."
-    setTimeout(refresh, 2500)
-  } catch (e) {
-    status.className = "status error"
-    status.textContent = e.message
-    $("launch").disabled = false
-  }
-})
+// mode: "normal" (no VR, no triple screen), "triple" or "vr": the host sets that run's environment (Game.Launch).
+function launchFrom(button, statusId, mode) {
+  return () => guarded(async () => {
+    const status = $(statusId)
+    for (const [id] of PLAY_BUTTONS) $(id).disabled = true
+    status.className = "status"
+    status.textContent = state.shaders.exists ? "Starting…" : "Starting: the first start compiles shaders."
+    try {
+      await call("launch", { settings: { ...state.settings }, mode })
+      status.className = "status done"
+      status.textContent = "Game started."
+      setTimeout(refresh, 2500)
+    } catch (e) {
+      status.className = "status error"
+      status.textContent = e.message
+      refresh()
+    }
+  })
+}
+$("launch").onclick = launchFrom("launch", "status", "normal")
+$("tri-launch").onclick = launchFrom("tri-launch", "tri-status", "triple")
+$("vr-launch").onclick = launchFrom("vr-launch", "vr-status", "vr")
 
 $("shaders-delete").onclick = () => guarded(async () => {
   if (!await confirmBox("Delete the shader cache?", "The next start compiles every shader again (a few minutes). Saves and settings are kept.", "Delete")) return
@@ -399,7 +444,7 @@ $("bench-run").onclick = () => guarded(async () => {
   const status = $("bench-status")
   benchBusy = true
   $("bench-run").disabled = true
-  $("launch").disabled = true
+  for (const [id] of PLAY_BUTTONS) $(id).disabled = true
   status.className = "status"
   status.textContent = "Starting…"
   try {

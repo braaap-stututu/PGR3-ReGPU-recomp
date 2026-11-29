@@ -8,7 +8,10 @@
 <body>
   <header class="top">
     <div class="brand">
-      <svg class="mark" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="8" fill="#1d2a3a"/><text x="20" y="27" text-anchor="middle" font-family="Segoe UI, sans-serif" font-weight="800" font-size="18" fill="#ff9a3c">P3</text></svg>
+      <!-- The game's own title icon (title.png, made at build time from the player's game files: tools\launcher_icon.ps1);
+           the plain P3 mark stays when it isn't there. -->
+      <img class="mark" id="mark-img" src="title.png" alt="" hidden onload="this.hidden = false; document.getElementById('mark-svg').remove()">
+      <svg class="mark" id="mark-svg" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="8" fill="#242324"/><text x="20" y="27" text-anchor="middle" font-family="Segoe UI, sans-serif" font-weight="800" font-size="18" fill="#ff4f4c">P3</text></svg>
       <div>
         <div class="logo">PGR3:<span>ReGPU</span></div>
         <div class="tag" id="version">Native PC port</div>
@@ -17,6 +20,8 @@
     <nav class="tabs" id="tabs">
       <button data-tab="play" class="on">Play</button>
       <button data-tab="graphics">Graphics</button>
+      <button data-tab="triple">Triple<span class="tab-long"> screens</span></button>
+      <button data-tab="vr">VR</button>
       <button data-tab="settings">Settings</button>
     </nav>
     <div class="chips" id="chips"></div>
@@ -50,7 +55,11 @@
         <span>Language</span>
         <select id="language"></select>
       </label>
-      <p class="hint">Work in progress: boot, menus, car purchase and races run, with sound; the London race matches the console. The race picture is drawn at your resolution's scale but centred, not yet stretched to the window. Saves and settings live in the user folder (Settings tab). Controls: an Xbox controller, or the keyboard as player 1.</p>
+      <div class="toggle-row" data-tip="A way out of the game that asks first: F4, or BACK + START held for half a second, opens a small 'Quit to desktop?' box over the game. A or Enter quits, B or Escape goes back. Off: only Alt+F4 and the window's close button close the game (at once, without asking). Read when the game starts.">
+        <div><div class="toggle-title">Quit box</div><div class="toggle-sub">F4, or hold BACK + START</div></div>
+        <button class="switch" id="quitBox" role="switch"></button>
+      </div>
+      <p class="hint">Work in progress: boot, menus, car purchase and races run, with sound; the London race matches the console, and races are drawn at your resolution. Saves and settings live in the user folder (Settings tab). Controls: an Xbox controller, or the keyboard as player 1.</p>
     </section>
 
     <section class="panel launch-panel">
@@ -116,7 +125,7 @@
         <span>Graphics card</span>
         <select id="gpu"></select>
       </label>
-      <label class="field" data-tip="The size the game renders at. PGR3's races draw a 1024x600 picture on the console; here it is drawn at this resolution's scale (for now centred, not yet stretched to the window).">
+      <label class="field" data-tip="The size the game renders at. PGR3's races draw a 1024x600 picture on the console; here they are drawn at this resolution.">
         <span>Resolution</span>
         <select id="resolution"></select>
       </label>
@@ -170,6 +179,110 @@
     </section>
   </main>
 
+  <!-- TRIPLE SCREENS (the FM3 launcher's page; the same geometry as src/hooks/triple_screen.cpp, drawn by triple.js) -->
+  <main class="page" id="page-triple" hidden>
+    <div class="tri-top">
+      <section class="panel">
+        <div class="panel-head"><h2>Screens</h2></div>
+        <label class="field" data-tip="Each monitor's diagonal (16:9 screens: each one shows a 16:9 picture).">
+          <span>Diagonal, inches</span>
+          <div class="tri-in"><input type="range" id="tri-diag-r" min="17" max="65" step="0.5"><input type="number" id="tri-diag" min="10" max="100" step="0.5"></div>
+        </label>
+        <label class="field" data-tip="One monitor's bezel (the frame round its picture), in millimetres. Between two pictures there are two bezels.">
+          <span>Bezel width, mm</span>
+          <div class="tri-in"><input type="range" id="tri-bezel-r" min="0" max="40" step="0.5"><input type="number" id="tri-bezel" min="0" max="100" step="0.5"></div>
+        </label>
+        <label class="field" data-tip="Space between two monitors' frames, in millimetres (0 when they touch).">
+          <span>Screen spacing, mm</span>
+          <div class="tri-in"><input type="range" id="tri-gap-r" min="0" max="100" step="1"><input type="number" id="tri-gap" min="0" max="300" step="1"></div>
+        </label>
+        <div class="kv" id="tri-res"></div>
+      </section>
+      <section class="panel">
+        <div class="panel-head"><h2>Layout</h2></div>
+        <span class="tri-label">Field of view</span>
+        <div class="segmented" id="tri-mode">
+          <button data-mode="physical" data-tip="The view your monitors really show from your seat: worked out from their size, angles, distance, bezels and spacing (this page).">From these screens</button>
+          <button data-mode="auto" data-tip="All three screens alike: each one gets the field of view chosen below, and the side screens are turned by one screen's width.">Simple</button>
+        </div>
+        <span class="tri-label">Side screen angles <small id="tri-rec"></small></span>
+        <div class="segmented" id="tri-angle-mode">
+          <button data-amode="auto" data-tip="Each side screen turned to face your eyes (the angle that puts you on its centre line).">Facing me</button>
+          <button data-amode="manual" data-tip="The angles your monitors are really at: each side on its own.">Manual</button>
+        </div>
+        <label class="field tri-angle" data-tip="How far the left monitor is turned in from the centre monitor's plane, in degrees.">
+          <span>Left, degrees</span>
+          <div class="tri-in"><input type="range" id="tri-left-r" min="0" max="85" step="0.5"><input type="number" id="tri-left" min="0" max="89" step="0.5"></div>
+        </label>
+        <label class="field tri-angle" data-tip="How far the right monitor is turned in from the centre monitor's plane, in degrees.">
+          <span>Right, degrees</span>
+          <div class="tri-in"><input type="range" id="tri-right-r" min="0" max="85" step="0.5"><input type="number" id="tri-right" min="0" max="89" step="0.5"></div>
+        </label>
+        <label class="tri-link tri-angle"><input type="checkbox" id="tri-link"> Same angle both sides</label>
+        <label class="field tri-simple" data-tip="Each screen's vertical field of view. Physically right: the angle a screen fills from your eyes (for 27-inch monitors at 70 cm about 30 degrees). Auto uses the camera's own, narrowed where the three screens would not fit one view. The side screens are turned by one screen's width, so the pictures meet edge to edge (settings.ini triple_angle and triple_bezel change that).">
+          <span>Simple field of view</span>
+          <select id="tripleFov"></select>
+        </label>
+      </section>
+      <section class="panel">
+        <div class="panel-head"><h2>Viewing distance</h2></div>
+        <label class="field" data-tip="From your eyes to the centre monitor's picture, in centimetres.">
+          <span>Eye distance, cm</span>
+          <div class="tri-in"><input type="range" id="tri-dist-r" min="30" max="150" step="1"><input type="number" id="tri-dist" min="20" max="300" step="1"></div>
+        </label>
+        <p class="hint">Sit as you race and measure from your eyes to the centre screen. A shorter distance means a wider view, as on the real screens. The HUD is drawn on the centre screen only.</p>
+        <div class="tri-warn" id="tri-warn" hidden></div>
+        <div class="panel-head sub"><h2>Play on triple screens</h2></div>
+        <label class="field" data-tip="The three screens together (one wide desktop: AMD Eyefinity, NVIDIA Surround). Same as Graphics: the Graphics tab's resolution.">
+          <span>Resolution</span>
+          <select id="tri-res-pick"></select>
+        </label>
+        <div class="toggle-row" data-tip="Fills the wide desktop; off: a window.">
+          <div><div class="toggle-title">Fullscreen</div><div class="toggle-sub">Across all three screens</div></div>
+          <button class="switch" id="tri-full" role="switch"></button>
+        </div>
+        <button class="launch" id="tri-launch" data-tip="Saves these settings and starts the game across the three screens. The Play tab's button starts it on one screen.">Play on triple screens</button>
+        <div class="status" id="tri-status"></div>
+      </section>
+    </div>
+    <div class="tri-bottom">
+      <section class="panel tri-result">
+        <div class="tri-figs" id="tri-figs"></div>
+        <div class="tri-sub" id="tri-sub"></div>
+      </section>
+      <section class="panel tri-vis">
+        <svg id="tri-svg" viewBox="0 0 1000 520" preserveAspectRatio="xMidYMid meet"></svg>
+      </section>
+    </div>
+  </main>
+
+  <!-- VR (the FM3 launcher's page, cut to what PGR3 has: session 7's head tracking) -->
+  <main class="page grid3" id="page-vr" hidden>
+    <section class="panel">
+      <div class="panel-head"><h2>Headset</h2></div>
+      <p class="hint">An OpenXR headset (the runtime that is active: Virtual Desktop, SteamVR, Oculus...). In the views close to the car (in-car, bonnet, bumper: LB changes the view) the camera follows your head. F8 in the game window, or both stick clicks held for a second, recentres. Experimental: head tracking has only been checked with a made-up head pose, never in a headset.</p>
+      <div class="tri-warn" id="vr-missing" hidden>This pgr3.exe was built without headset support: there is no openxr_loader.dll beside it. Build the game with the OpenXR SDK in thirdparty\openxr (tools\deck\README.md) to use this tab.</div>
+      <label class="field" data-tip="Head-tracked cockpit: the camera follows your head, one picture for both eyes. Stereo cockpit: the same in true 3D (the scene is drawn once more for the other eye); PGR3's HUD has no panel of its own yet, so it shows in both eyes at screen depth. Virtual screen: the game on a big screen in front of you. The desktop window stays in every mode. Read when the game starts.">
+        <span>Headset mode</span>
+        <select id="vrMode"></select>
+      </label>
+      <div class="toggle-row" data-tip="In the head-tracked modes the game's frame rate is held to the headset's refresh rate while the headset runs (72, 90, 120 Hz ...), so every headset frame gets a new game frame and none are drawn for nothing; the headset also waits a moment for a frame that is nearly done instead of showing the last one twice. Off: the frame cap decides, as on a screen. Read when the game starts.">
+        <div><div class="toggle-title">Match the headset's frame rate</div><div class="toggle-sub">Headset pacing, on by default</div></div>
+        <button class="switch" id="vrPace" role="switch"></button>
+      </div>
+      <label class="field" data-tip="The game's resolution for VR runs (the desktop window's; each eye's picture comes from it). Same as Graphics: the Graphics tab's.">
+        <span>Resolution</span>
+        <select id="vrResolution"></select>
+      </label>
+    </section>
+    <section class="panel">
+      <div class="panel-head"><h2>Play in VR</h2></div>
+      <p class="hint">Starts the game with the headset on, using this tab's and the Graphics tab's settings. The Play tab's button starts it without VR.</p>
+      <button class="launch" id="vr-launch" data-tip="Saves these settings and starts the game with the headset.">Play in VR</button>
+      <div class="status" id="vr-status"></div>
+    </section>
+  </main>
+
   <!-- SETTINGS -->
   <main class="page grid2" id="page-settings" hidden>
     <div class="stack">
@@ -196,6 +309,26 @@
           <button class="ghost small" data-open="install" data-tip="The game build and this launcher.">Open install folder</button>
           <button class="ghost small" data-open="log" data-tip="pgr3.log: the game's log (pgr3.prev.log: the run before). Send it with bug reports.">Open log folder</button>
         </div>
+      </section>
+      <section class="panel">
+        <div class="panel-head"><h2>Telemetry</h2></div>
+        <p class="hint">The player's car, sent over the network during a race in Forza's "Data Out" layout, so the tools that read Forza read PGR3: SimHub (as Forza Motorsport 7), dashboards, shakers, motion rigs. Not filled yet: fuel, tyre temperatures, boost, power, torque.</p>
+        <div class="toggle-row" data-tip="UDP packets with the car's motion, engine speed, gear, inputs, wheels, suspension, lap and position while a race runs. Read when the game starts.">
+          <div><div class="toggle-title">Send telemetry</div><div class="toggle-sub">Off by default</div></div>
+          <button class="switch" id="telemetry" role="switch"></button>
+        </div>
+        <label class="field" id="telemetryTargetField" data-tip="Where the packets go: the receiving program's IPv4 address and port. 127.0.0.1 is this PC; the port is the one the receiving program listens on (5300 in SimHub's Forza setup).">
+          <span>Send to (address:port)</span>
+          <input id="telemetryTarget" type="text" spellcheck="false" maxlength="21" placeholder="127.0.0.1:5300">
+        </label>
+        <label class="field" id="telemetryFormatField" data-tip="The packet layout the receiving program expects. Most take Forza Motorsport 7's 'Dash' packet.">
+          <span>Packet layout</span>
+          <select id="telemetryFormat"></select>
+        </label>
+        <label class="field" id="telemetryHzField" data-tip="How many packets a second at most. Every frame: one for each step of the game's world.">
+          <span>Rate</span>
+          <select id="telemetryHz"></select>
+        </label>
       </section>
     </div>
 
@@ -235,6 +368,10 @@
           <div><div class="toggle-title">Draw workers</div><div class="toggle-sub">A/B test, slower for now</div></div>
           <button class="switch" id="drawWorkers" role="switch"></button>
         </div>
+        <div class="toggle-row" data-tip="The game's main thread and the GPU command processor each get a processor core of their own; the game's other threads share the rest (PGR3_PIN=auto, needs 4 cores or more). From the PGR4 port. Slower on the Steam Deck (80.2 to 78.9 fps); not measured on a desktop PC yet. Read when the game starts.">
+          <div><div class="toggle-title">Pin threads to cores</div><div class="toggle-sub">A/B test, slower on the Deck</div></div>
+          <button class="switch" id="pinThreads" role="switch"></button>
+        </div>
         <div class="toggle-row" data-tip="Shaders compiled with DXC (DXIL) instead of FXC. Untested on PGR3; DXC needs its own first compile.">
           <div><div class="toggle-title">DXC shader compiler</div><div class="toggle-sub">Untested on PGR3</div></div>
           <button class="switch" id="dxcShaders" role="switch"></button>
@@ -261,5 +398,6 @@
   <div class="toast" id="toast" hidden></div>
   <script src="host.js"></script>
   <script src="app.js"></script>
+  <script src="triple.js"></script>
 </body>
 </html>

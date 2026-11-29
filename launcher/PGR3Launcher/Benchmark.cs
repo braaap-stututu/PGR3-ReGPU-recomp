@@ -116,6 +116,7 @@ public static partial class Benchmark
         if (settings.VramUploadRing) options.Add("ring in VRAM");
         if (settings.DxcShaders) options.Add("DXC");
         if (settings.DrawWorkers) options.Add("draw workers");
+        if (settings.PinThreads) options.Add("pinned threads");
         return new Result(
             DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
             size.Success ? size.Groups[1].Value : settings.Resolution, size.Success ? int.Parse(size.Groups[2].Value, CultureInfo.InvariantCulture) : settings.Msaa,

@@ -16,6 +16,7 @@
 #include "kernel/vfs.h"
 #include "live_switch.h"
 #include "loader.h"
+#include "quit_prompt.h"
 #include "regpu/regpu.h"
 #include "settings.h"
 #include "zip.h"
@@ -442,6 +443,7 @@ GUEST_EXPORT(XamShowKeyboardUI)
 //   Space        X (handbrake)      Y         Y
 //   Q / E        left / right shoulder (gear down / up)
 //   Tab          Back (view)        Escape    Start (pause)
+//   F4           the quit box (also BACK + START held half a second; src/quit_prompt.cpp)
 // PGR3_AUTOSTART taps START + A every 3 s for unattended test runs.
 namespace
 {
@@ -778,6 +780,9 @@ bool ReadPad(uint32_t user, PadState& s, bool gameRead = true)
         if (d.sticks)
             s.lx = d.lx, s.ly = d.ly, s.rx = d.rx, s.ry = d.ry;
     }
+    // The quit box (F4, or BACK + START held; src/quit_prompt.cpp) has the input while it is open.
+    if (connected && gameRead && QuitPromptInput(user, s.buttons))
+        s = PadState{};
     if (connected && (s.buttons & (XINPUT_GAMEPAD_START | XINPUT_GAMEPAD_A)))
         g_lastActiveUser = user;
     // VR (session 38): both stick clicks held for a second recentre the headset (regpu::vr::Recentre; F8 does it too).

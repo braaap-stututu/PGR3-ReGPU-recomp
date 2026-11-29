@@ -69,10 +69,14 @@ public sealed class Bridge
             case "xex.check":
                 await Task.Run(() => Xex.CheckNow(Paths.GameDir));
                 return State();
+            // mode: "normal" (the Play tab), "vr" or "triple" (those tabs' own Play buttons).
             case "launch":
-                if (a?["settings"].Deserialize<GameSettings>(Json) is { } toSave) SaveFromPage(toSave);
-                Game.Launch()?.Dispose();
-                return null;
+                {
+                    if (a?["settings"].Deserialize<GameSettings>(Json) is { } toSave) SaveFromPage(toSave);
+                    var mode = a?["mode"]?.GetValue<string>() ?? "normal";
+                    Game.Launch(mode: Game.Modes.Contains(mode) ? mode : "normal")?.Dispose();
+                    return null;
+                }
             case "benchmark.run":
                 {
                     var seconds = a?["seconds"]?.GetValue<int>() ?? 60;
@@ -126,6 +130,7 @@ public sealed class Bridge
                 xex = Xex.Status(Paths.GameDir),
                 running = Game.Running,
                 benchmark = Benchmark.Available,
+                openxr = Game.VrBuilt,
             },
             options = new
             {
@@ -140,6 +145,11 @@ public sealed class Bridge
                 upscale = Options.Upscale.Select(x => new { value = x.Value, name = x.Name }),
                 sharpening = Options.Sharpening.Select(x => new { value = x.Value, name = x.Name }),
                 languages = Options.Languages.Select(x => new { value = x.Value, name = x.Name }),
+                vrModes = Options.VrModes.Select(x => new { value = x.Value, name = x.Name }),
+                tripleFov = Options.TripleFov.Select(x => new { value = x.Value, name = x.Name }),
+                tripleResolutions = Options.TripleResolutions(),
+                telemetryFormats = Options.TelemetryFormats.Select(x => new { value = x.Value, name = x.Name }),
+                telemetryRates = Options.TelemetryRates.Select(x => new { value = x.Value, name = x.Name }),
             },
             shaders = ShaderCache.Get(),
         };

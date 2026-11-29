@@ -24,6 +24,9 @@ public static class Web
             .SetJavascriptClipboardAccessEnabled(true)
             .SetTemporaryFilesPath(Path.Combine(Path.GetTempPath(), "PGR3Launcher-webview"))
             .RegisterCustomSchemeHandler("https", Serve);
+        // The game's title icon (pgr3.ico, made at build time from the player's game files: tools\launcher_icon.ps1).
+        var icon = Path.Combine(AppContext.BaseDirectory, "pgr3.ico");
+        if (File.Exists(icon)) w.SetIconFile(icon);
         w.Load(new Uri(Base + page));
         return w;
     }

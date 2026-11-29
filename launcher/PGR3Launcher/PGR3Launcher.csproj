@@ -28,4 +28,23 @@
     <Content Include="wwwroot\**\*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!-- The game's own title icon as the launcher's (exe, window and the page's header). It is game data, so it is made on
+       the player's machine from their decrypted executable (out\pgr3_base.bin) by tools\launcher_icon.ps1 into
+       out\launcher-icon (gitignored) and never committed. Without it the launcher builds as before, with its P3 mark. -->
+  <PropertyGroup>
+    <Pgr3Root>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\..\..'))</Pgr3Root>
+    <Pgr3IconDir>$(Pgr3Root)\out\launcher-icon</Pgr3IconDir>
+  </PropertyGroup>
+  <Target Name="Pgr3GameIcon" BeforeTargets="PrepareForBuild">
+    <Exec Condition="!Exists('$(Pgr3IconDir)\pgr3.ico') And Exists('$(Pgr3Root)\out\pgr3_base.bin')" ContinueOnError="true"
+          Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(Pgr3Root)\tools\launcher_icon.ps1&quot;" />
+    <PropertyGroup Condition="Exists('$(Pgr3IconDir)\pgr3.ico')">
+      <ApplicationIcon>$(Pgr3IconDir)\pgr3.ico</ApplicationIcon>
+    </PropertyGroup>
+    <ItemGroup Condition="Exists('$(Pgr3IconDir)\pgr3.ico') And Exists('$(Pgr3IconDir)\title.png')">
+      <Content Include="$(Pgr3IconDir)\pgr3.ico" Link="pgr3.ico" CopyToOutputDirectory="PreserveNewest" />
+      <Content Include="$(Pgr3IconDir)\title.png" Link="wwwroot\title.png" CopyToOutputDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
+
 </Project>

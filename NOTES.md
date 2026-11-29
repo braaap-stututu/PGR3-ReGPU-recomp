@@ -1,6 +1,74 @@
 # PGR3 ReGPU: notes
 
-## Start here (session 10)
+## Start here (session 11)
+
+**Windows PC synced to GitHub (2026-11-29): the user asked for the latest version here, to make a launcher for it.**
+main fast-forwarded 0de5c6c -> 0f72dc6 (the Deck's sessions 6-10), then the user said to rebuild. Nothing committed or pushed.
+- D3D12 stack: patches 101-106 applied by hand on top of the 100 (`git -C thirdparty/ReGPU apply`, setup.ps1's order,
+  dry-run in a scratch index first): setup.ps1 applies a stack only onto a clean tree and throws on "100 of 106".
+  `tools\setup.ps1 -NoBuild` now says "all 106 patches already applied" and cloned thirdparty/ReGPU-vk (pgr3vk, 343252d).
+- **build\rel is now the Vulkan build (the first PGR3 Vulkan build on Windows).** thirdparty\dxc (bin\x64 + licences)
+  copied from the FM3 port (`C:\claude code projects\handoff-2026-11-22\FM3-ReGPU recomp\thirdparty\dxc`, DXC
+  1.9.2609.5). Re-configured in place with `-DPGR3_REGPU_DIR=<project>/thirdparty/ReGPU-vk` (the recompiled code's
+  objects were kept: 111 steps), `ninja -C build\rel`: no errors (978 of the warnings are SDK nullability ones).
+  The old D3D12 build's exe/pdb/DLLs (28 Nov, session 5 sources + quit box) are kept in build\rel-old-d3d12-1128
+  (225 MB; delete when not wanted). **build\rel-d3d12 doesn't exist yet**: the launcher's Direct3D 12 choice is greyed out.
+- **Grid-test boot of the Vulkan build** (`Start-Pgr3AbGrid` defaults, out\user-route, minimized, pipeline manifest
+  from the D3D12 runs: 422 rebuilt): frozen after 37 s, **140.9 fps, GPU 3.79 ms/frame, draw thread 100%**, 4,280-4,318
+  draws/frame, 0 skipped (CPU-bound now; the D3D12 baseline on this PC was 110-125 fps, GPU 6.2-6.7 ms, with the
+  session 5 sources: not an A/B). Frame (out\shots\sync-check-vulkan-grid.png) as it should be: trees, plates, HUD.
+  Log clean (0 XMA decode errors). Not tested: a live race, menus, sound, the launcher starting the game.
+- Launcher rebuilt (`dotnet build launcher\PGR3Launcher -c Release`: 0 warnings, 0 errors), the first compile with
+  the renderer setting (session 10's open item). Not opened yet: the user checks it.
+- **Uncommitted on this PC, kept across the update:** the quit box (next bullet; compiles in the Vulkan build, not
+  tried in it), and the "Toolchain reinstalled (2026-11-22)" paragraph further down (this PC: Ryzen 5 5600, RX 6650 XT).
+- **Quit box (2026-11-28/29, the user's request: "a quit button that asks for confirmation"; a parallel session to the
+  sync above).** src/quit_prompt.cpp/.h, called from ReadPad (src/kernel/imports_xam.cpp). **F4, or BACK + START held
+  0.5 s** (Tab + Escape: the same buttons) opens "Quit to desktop?" in a small window owned by the game's window (GDI,
+  its own thread, never activated: no ReGPU patch, nothing in the game's frame). A / Enter / a click on Quit posts
+  WM_CLOSE to the game window (the close button's path: ReGPU's `_Exit`); B / Backspace / Escape / F4 / a click on
+  Cancel goes back. While it is open the game gets a neutral pad; buttons still held afterwards stay hidden until let
+  go. Quit isn't taken in the first 0.3 s; the box cancels itself if the player switches to another program. The world
+  is not paused. Alt+F4 and the close button close at once as before. `PGR3_NO_QUIT_PROMPT=1` (live) turns it off.
+  The user chose this over a Quit item in the game's own menus and over a launcher button.
+  - Checked: (1) the 28 Nov D3D12 build, minimized boot on out\user-route through the debug pad: "quit: box opened"
+    0.57 s after `hold BACK+START`, `press B` cancels and the game runs on, the chord again + `press A` -> the process
+    exits in 0.24 s, code 0 ("quit: confirmed (A)", "presenter: window closed"). (2) Scratch tests built from the same
+    quit_prompt.cpp with stubs (not in the repo): input rules, 20 checks (chord under 0.5 s stays the game's, guard
+    time, held buttons hidden after a cancel, no reopen while the chord stays held); the window against an off-screen
+    stand-in "regpu" window, 14 checks (owned by it, 552x211 centred on a 1080-row picture, follows the window, clicks
+    on Cancel / Quit / beside them, WM_CLOSE reaches the game window); the box drawn to PNGs and looked at.
+  - **Not checked:** in the Vulkan build (same window class and WM_CLOSE path in ReGPU-vk's presenter, read only), and
+    by eye over a real game: the user's look. Under VR the box is on the desktop only.
+  - Test trap: PowerShell passes `$null` to a P/Invoke string as "", so `FindWindowW("pgr3-quit", $null)` looks for an
+    empty title and finds nothing (the box's title is "Quit"): use `[NullString]::Value`.
+- **Launcher update (2026-11-29, the user: "update the launcher with all of the new stuff", then "make the icons those from
+  PGR3 and the accent colour the icon's red").** Uncommitted. launcher\PGR3Launcher:
+  - **Triple screens tab** (the FM3 launcher's page and its triple.js, same geometry as src/hooks/triple_screen.cpp):
+    layout (diagonal, bezel, spacing, eye distance, side angles facing / manual, or Simple with triple_fov), figures,
+    top view, a warning past the 166-degree limit and notes for a non-3x16:9 resolution or a forced aspect; its own
+    "Play on triple screens" with a resolution (Options.TripleResolutions) and fullscreen.
+  - **VR tab**: mode (cockpit default, stereo, screen), headset pacing (vr_pace), resolution, "Play in VR". Greyed out
+    with a note when no openxr_loader.dll is beside pgr3.exe (build\rel has none: thirdparty\openxr isn't set up here).
+  - As in FM3, both modes are per run: Game.Launch(mode) sets PGR3_VR / PGR3_TRIPLE / PGR3_RESOLUTION / PGR3_FULLSCREEN;
+    the launcher writes vr=off and triple=0 to settings.ini (a hand-written vr=<mode> is read as the tab's mode).
+  - **Settings > Telemetry** panel (telemetry on/off, address:port kept in telemetry_target, telemetry_format fm7|fh,
+    telemetry_hz 30/60/120/every frame); **Testing > Pin threads to cores** (pin_threads=1 -> PGR3_PIN=auto);
+    **Play > Quit box** switch (quit_box=0 -> PGR3_NO_QUIT_PROMPT=1). Benchmark lists "pinned threads".
+  - Resolution tip / Play hint no longer say races are centred (regpu-frame-size fixed that in session 5).
+  - **Icon and colour:** tools\launcher_icon.ps1 takes the game's title image (XDBF image 0x8000 in out\pgr3_base.bin,
+    64x64 "PGR" on carbon) to out\launcher-icon (title.png + pgr3.ico, 16-64 px; gitignored: game data, never commit).
+    The csproj runs it when the icon is missing and out\pgr3_base.bin exists, then uses it as the exe icon, the window
+    icon (Window.cs SetIconFile) and the header mark (title.png; the P3 SVG stays without it). Accent #ff4f4c = the
+    stripe's brightest pixels (#FF4744-#FF5754), accent-2 #ff7d76; the old FM3 orange is gone from app.css.
+  - Checked with the real launcher on a scratch copy of settings.ini (WebView2 DevTools protocol, scripts in the
+    session scratchpad): builds 0 warnings / 0 errors, five tabs render, every new control saves and reads back, unknown
+    keys kept, the three Play buttons start a stand-in pgr3.exe with the right environment, VR refused by the host
+    without OpenXR, the exe and window carry the icon, a build without out\pgr3_base.bin still works (P3 mark). The
+    user's out\user\settings.ini was not touched (same hash before and after). **Not done:** a real triple-screen or
+    VR run from the launcher; the user's look at it.
+  - FM3: not ported (the user: skip FM3). FM3's GitHub main got its own main-menu EXIT with a YES / NO pop-up on
+    28 Nov (PR 7, src/hooks/quit_menu.cpp); the FM3 checkout on this PC is 2 commits behind it, not pulled.
 
 **Session 9 (2026-11-27, Deck): the race glitches are fixed; a write-watch crash fixed.**
 - **Glitches (vanishing building parts, blue/purple faces, dark blotches, every lap): cause = `REGPU_TEXTURE_CHECK_STAGGER`**,
@@ -418,6 +486,16 @@ patches already applied"). The user's ReGPU fork github.com/braaap-stututu/ReGPU
 one commit per patch, + PORT-PATCHES.md; at d1729b6) and **`fm3`** (FM3's 90), both from our pinned upstream 57143cb;
 the fork's main is untouched (35 upstream commits ahead of 57143cb). Keep `pgr3` in sync when patches change: add commits
 on top in the scratchpad clone (or a fresh clone), check its tree equals thirdparty/ReGPU's, push (session 5 log).
+
+**Toolchain reinstalled (2026-11-22, after a Windows reinstall):** winget installed VS 2022 Build Tools 17.14 (VCTools +
+Win11 SDK 26100 + bundled CMake 3.31/Ninja 1.12; the SDK's Redist\D3D\x64 has d3dcompiler_47/dxcompiler/dxil), LLVM
+23.1.6 (C:\Program Files\LLVM), Git 2.56, Python 3.12 (`py -3`; the old Store python3 is gone), .NET 9 SDK, gh.
+build\tools and build\rel reconfigured from scratch and rebuilt, launcher rebuilt: all OK; the game itself not yet run
+on the new build. Not set up yet: global git user.name/email, `gh auth login`. The G: drive (FM3 port) is not on this PC.
+**This PC: Ryzen 5 5600, 32 GB, RX 6650 XT (8 GB, driver 32.0.21045.29003)**, not the RX 7900 XTX the numbers above
+came from: don't compare fps with them. Grid baseline here (`Start-Pgr3AbGrid` defaults: 720p 1x FXC, cap 360, vsync off),
+second boot with a warm pipeline library: **110-125 fps, GPU 6.2-6.7 ms/frame, draw thread ~80%**, 4,318 draws/frame
+(GPU-bound). First boot on an empty library: 54 s precompile, then 76-163 fps while pipelines still compiled.
 
 Session 5 in short (details in its log below):
 - **Races render at the selected resolution** (regpu-frame-size: the guest frame size follows the front buffer, 1024x600
