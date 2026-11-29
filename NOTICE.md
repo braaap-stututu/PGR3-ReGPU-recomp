@@ -1,5 +1,8 @@
 # Third-party code in this repository and in its releases
 
+This project's own code is under the MIT licence ([LICENSE](LICENSE)). The third-party code below keeps its own
+licence. No game data is included or licensed: Project Gotham Racing 3 belongs to its owners.
+
 ## FM4 ReGPU port (Aiden-Piercee) and FM2 ReGPU port (zer0ducksgiven), MIT
 
 Most of `src/` (runtime: loader, memory, kernel/XAM imports, threads, audio/XMA, zip overlay, crash/hang diagnostics,

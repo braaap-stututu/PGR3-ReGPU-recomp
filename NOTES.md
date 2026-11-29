@@ -87,8 +87,9 @@ main fast-forwarded 0de5c6c -> 0f72dc6 (the Deck's sessions 6-10), then the user
     Documents\pgr3 or %TEMP%\.net. Not checked: another PC (WebView2/Vulkan missing), a race from the package.
   - GitHub release v0.4.0-beta (pre-release) published by the user's go-ahead: tag on c7cc290, the zip as built then
     (without LICENSE: added afterwards, see next).
-  - **LICENSE: MIT** (the user's request, after the release), Copyright (c) 2026 braaap-stututu as the FM3 repo's; a
-    closing line says third-party code keeps its own licence and no game data is covered. package.ps1 now ships it. FM3's GitHub main got its own main-menu EXIT with a YES / NO pop-up on
+  - **LICENSE: MIT** (the user's request, after the release), Copyright (c) 2026 braaap-stututu as the FM3 repo's; the
+    plain MIT text only (a closing note made GitHub show "Other"): the note that third-party code keeps its own licence
+    and no game data is covered is at the top of NOTICE.md. package.ps1 now ships LICENSE. FM3's GitHub main got its own main-menu EXIT with a YES / NO pop-up on
     28 Nov (PR 7, src/hooks/quit_menu.cpp); the FM3 checkout on this PC is 2 commits behind it, not pulled.
 
 **Session 9 (2026-11-27, Deck): the race glitches are fixed; a write-watch crash fixed.**
