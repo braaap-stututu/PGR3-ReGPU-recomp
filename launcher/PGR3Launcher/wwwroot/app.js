@@ -16,6 +16,20 @@ const PRESETS = [
   { value: "potato", name: "Potato", note: "Full resolution: faster shaders (same picture), tiny far objects skipped, no texture filtering boost. Made for integrated GPUs." },
   { value: "auto", name: "Auto", note: "Potato on an integrated GPU (built into the processor), Off on a graphics card." },
 ]
+// Upscaling vs native in PGR3 (measured 2026-12-03, RX 7900 XTX, the benchmark's London race at 1440p, 4x MSAA,
+// CMAA 2, 40 s runs, interleaved): the race is limited by ReGPU's draw thread (99% busy), not the graphics card.
+// Native 345 fps (1% low 212, 0.1% low 191); FSR 1 67% 348 (213, 188): the same; FSR 3 67% (MSAA off) 334 (195,
+// 141) with 5-10x the stutters. On the GPU-bound 4K grid FSR 1 did gain (+35% at 67%), as on the Steam Deck.
+const UPSCALE_NOTES = {
+  plain: "Usually no faster than native: PGR3's races are limited by the processor, not the graphics card (FSR 1 at 1440p on a fast card: 348 fps, native 345), and the picture is softer. Worth it only when the graphics card is what holds the frame rate back (4K on a mid-range card, the Steam Deck).",
+  temporal: "Slower than native on a fast graphics card: PGR3's races are limited by the processor, and this upscaler adds work of its own and turns MSAA off (FSR 3 at 1440p: 334 fps, native 345; 0.1% lows 141, native 191; more stutters). Native is sharper too. Worth trying only when the graphics card is what holds the frame rate back.",
+}
+const PRESET_UPSCALE_NOTE = " Like an upscaler, it draws the scene smaller: on a strong graphics card races rarely run faster (they are limited by the processor), only softer."
+function showPresetNote(p) {
+  const upscales = p.value === "mild" || p.value === "low" || p.value === "extreme"
+  $("perfPreset-note").textContent = p.note + (upscales ? PRESET_UPSCALE_NOTE : "")
+  $("perfPreset-note").classList.toggle("note", upscales)
+}
 const SWITCHES = ["vsync", "eqaa", "anisotropy", "anisoFromGame", "hideShaderOverlay", "fpsPanel", "timer", "debugServer", "perfLog", "perfLogLight", "vramUploadRing", "drawWorkers", "dxcShaders", "asyncPresent",
   "quitBox", "pinThreads", "vrPace", "telemetry"]
 // The Play buttons: the Play tab's (no VR, no triple screen) and the Triple screens / VR tabs' own.
@@ -183,6 +197,8 @@ function render() {
   fill($("upscale"), o.upscale, set.upscale)
   fill($("sharpening"), o.sharpening, set.sharpening)
   $("upscaleField").hidden = set.upscaler === "off"
+  $("upscaler-note").hidden = set.upscaler === "off"
+  $("upscaler-note").textContent = fsrAa ? UPSCALE_NOTES.temporal : UPSCALE_NOTES.plain
   $("sharpeningField").hidden = set.upscaler === "off" || set.upscaler === "bilinear"
   for (const b of $("display").children) b.classList.toggle("on", (b.dataset.full === "1") === set.fullscreen)
   // Each renderer is its own pgr3.exe build: a missing one can't be picked (PGR3_EXE set: the launcher runs that one).
@@ -195,7 +211,7 @@ function render() {
   const preset = Math.max(0, PRESETS.findIndex((p) => p.value === set.perfPreset))
   if (document.activeElement !== $("perfPreset")) $("perfPreset").value = preset
   $("perfPreset-v").textContent = PRESETS[preset].name
-  $("perfPreset-note").textContent = PRESETS[preset].note
+  showPresetNote(PRESETS[preset])
 
   // VR and Triple screens pages: their own runs' resolutions ("same" = the Graphics tab's)
   {
@@ -349,7 +365,7 @@ $("aa").onchange = (e) => change({ aa: e.target.value })
 $("ssaa").onchange = (e) => change({ ssaa: e.target.value })
 $("gpu").onchange = (e) => change({ gpu: e.target.value })
 for (const b of $("renderer").children) b.onclick = () => { if (!b.disabled) change({ renderer: b.dataset.renderer }) }
-$("perfPreset").oninput = (e) => { const p = PRESETS[+e.target.value]; $("perfPreset-v").textContent = p.name; $("perfPreset-note").textContent = p.note }
+$("perfPreset").oninput = (e) => { const p = PRESETS[+e.target.value]; $("perfPreset-v").textContent = p.name; showPresetNote(p) }
 $("perfPreset").onchange = (e) => change({ perfPreset: PRESETS[+e.target.value].value })
 $("upscaler").onchange = (e) => change({ upscaler: e.target.value })
 $("upscale").onchange = (e) => change({ upscale: +e.target.value })

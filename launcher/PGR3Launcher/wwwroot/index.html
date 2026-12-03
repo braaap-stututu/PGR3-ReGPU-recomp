@@ -98,10 +98,11 @@
     </section>
     <section class="panel">
       <div class="panel-head"><h2>Upscaler</h2></div>
-      <label class="field" data-tip="Draws the 3D scene at a lower resolution and scales it up; the HUD stays full size. Faster on a weak graphics card, a little softer. Not tested on PGR3 yet.">
+      <label class="field" data-tip="Draws the 3D scene at a lower resolution and scales it up; the HUD stays full size. The picture is softer than native, and PGR3's races are usually limited by the processor, not the graphics card, so on a strong card it rarely runs faster. It helps when the graphics card is what holds the frame rate back (4K on a mid-range card, the Steam Deck).">
         <span>Upscaler (experimental)</span>
         <select id="upscaler"></select>
       </label>
+      <div class="hint note" id="upscaler-note" hidden></div>
       <label class="field" id="upscaleField" data-tip="How much smaller the 3D scene is drawn: Quality about 1.5x, Balanced 1.7x, Performance 2x, Ultra performance 3x smaller on each side.">
         <span>Upscaler quality</span>
         <select id="upscale"></select>
