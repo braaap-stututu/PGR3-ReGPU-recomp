@@ -7,7 +7,7 @@ let state = null
 let customFps = false
 let nextId = 1
 const pending = new Map()
-const PAGES = ["play", "graphics", "triple", "vr", "settings"]
+const PAGES = ["play", "graphics", "triple", "vr", "controls", "settings"]
 const PRESETS = [
   { value: "off", name: "Off", note: "Everything drawn as the console does." },
   { value: "mild", name: "Mild", note: "The 3D scene drawn at half size (upscaled with FSR 1) and 4x texture filtering." },
@@ -141,9 +141,13 @@ function showPage(name) {
 $("tabs").onclick = (e) => {
   const b = e.target.closest("button")
   if (!b) return
+  const left = $("tabs").dataset.shown
   for (const t of $("tabs").children) t.classList.toggle("on", t === b)
   showPage(b.dataset.tab)
-  if (b.dataset.tab === "settings") refresh()
+  // The Controls tab (bindings.html in a frame, BindingsHost.cs) streams the devices only while it is shown; it saves
+  // the force feedback settings itself, so the other tabs reload the settings after it.
+  call("controls.active", b.dataset.tab === "controls").catch(() => {})
+  if (b.dataset.tab === "settings" || left === "controls") refresh()
 }
 
 // ---- drawing

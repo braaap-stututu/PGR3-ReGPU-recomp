@@ -34,6 +34,13 @@ struct Settings
     Upscaler upscaler = Upscaler::Off;
     uint32_t quality = 1;   // 0 native (anti-aliasing only), 1 quality, 2 balanced, 3 performance, 4 ultra performance
     float sharpness = 0.5f; // 0-1
+    // Racing wheel (src/input/wheel.cpp, SDL, from the PGR4 port): force feedback strength and the spring and damper on
+    // top of it (0-100), the steering force reversed, and the rotation the wheel is set to (0: the wheel's own).
+    // PGR3_WHEEL_STRENGTH, _SPRING, _REVERSE and _ROTATION override them. The force feedback model's ffb_* keys and the
+    // bindings file are read by the wheel code itself (physics/ffb_settings.cpp, user folder's wheel_bindings.ini).
+    uint32_t wheelStrength = 50, wheelSpring = 50;
+    bool wheelReverse = false;
+    uint32_t wheelRotation = 0;
     // The scene's resolution as a fraction of the output (1 when upscaling is off).
     float SceneScale() const;
 
@@ -41,8 +48,8 @@ struct Settings
     // aspect ratio (the rest of the screen is black bars).
     void RenderSize(uint32_t& w, uint32_t& h) const;
 
-    // Every other key of the file as it is (the launcher's own keys, the racing wheel's wheel_*
-    // keys, src/input/wheel/wheel_config.h); kept when the file is saved.
+    // Every other key of the file as it is (the launcher's own keys, the force feedback model's ffb_* keys,
+    // physics/ffb_settings.cpp, and the old DirectInput wheel's wheel_* keys); kept when the file is saved.
     std::map<std::string, std::string> extra;
     std::string Extra(const char* key) const
     {

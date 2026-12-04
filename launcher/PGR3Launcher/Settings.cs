@@ -142,6 +142,22 @@ public sealed class GameSettings
     public string TelemetryFormat { get; set; } = "fm7"; // telemetry_format: fm7 (311 bytes) | fh (Forza Horizon 4/5, 324 bytes)
     public int TelemetryHz { get; set; } = 60;            // telemetry_hz: packets a second at most; 0 = every world update
     public const string DefaultTelemetryTarget = "127.0.0.1:5300";
+    // Racing wheel (the Controls tab, BindingsHost.cs; the game's src/input/wheel.cpp and physics/ffb_settings.cpp): force
+    // feedback strength, the spring and damper on top of it (percent), the steering force reversed, the wheel's
+    // rotation (0: its own); the force feedback mode and each effect's strength (percent of its default, re-read by the
+    // game within a second while it runs), FfbKeys in the order the Controls tab shows them. The Controls tab owns
+    // these: the main page's saves keep the file's (Bridge.SaveFromPage).
+    public int WheelStrength { get; set; } = 50;
+    public int WheelSpring { get; set; } = 50;
+    public bool WheelReverse { get; set; }
+    public int WheelRotation { get; set; }
+    public bool FfbPhysics { get; set; }
+    public bool SteerAnim { get; set; }
+    public bool SteerLinear { get; set; }
+    public static readonly string[] FfbKeys = ["align", "oversteer", "follow", "bike", "bumpstop", "scrub", "texture", "impact", "damping", "spring", "engine", "limiter", "shift", "rumble"];
+    public int CarRotation { get; set; }
+    public int BikeRotation { get; set; }
+    public Dictionary<string, int> Ffb { get; set; } = FfbKeys.ToDictionary(k => k, k => k == "rumble" ? 0 : 100);
 
     static readonly string[] Known = ["profile", "renderer", "gpu", "resolution", "aspect", "fullscreen", "vsync", "max_fps", "msaa", "aa", "ssaa", "eqaa",
         "upscaler", "upscale_quality", "sharpness", "language", "perf_preset", "fps_panel", "perf_log_light", "aniso_from_game",
@@ -150,7 +166,9 @@ public sealed class GameSettings
         "vr", "vr_mode", "vr_resolution", "vr_pace",
         "triple", "triple_resolution", "triple_fullscreen", "triple_fov", "triple_mode", "triple_diag", "triple_dist", "triple_bezel_mm",
         "triple_gap_mm", "triple_angle_left", "triple_angle_right",
-        "telemetry", "telemetry_target", "telemetry_format", "telemetry_hz"];
+        "telemetry", "telemetry_target", "telemetry_format", "telemetry_hz",
+        "wheel_strength", "wheel_spring", "wheel_reverse", "wheel_rotation", "ffb_mode", "steer_anim", "steer_linear", "car_rotation",
+        "bike_rotation", .. FfbKeys.Select(k => "ffb_" + k)];
 
     public static GameSettings Load()
     {
@@ -215,6 +233,18 @@ public sealed class GameSettings
                     break;
                 case "telemetry_format": s.TelemetryFormat = v is "fh" or "fh4" or "fh5" ? "fh" : "fm7"; break;
                 case "telemetry_hz": s.TelemetryHz = int.TryParse(v, out var hz) && Options.TelemetryRates.Any(x => x.Value == hz) ? hz : 60; break;
+                case "wheel_strength": s.WheelStrength = int.TryParse(v, out var ws) ? Math.Clamp(ws, 0, 100) : 50; break;
+                case "wheel_spring": s.WheelSpring = int.TryParse(v, out var wp) ? Math.Clamp(wp, 0, 100) : 50; break;
+                case "wheel_reverse": s.WheelReverse = v == "1"; break;
+                case "wheel_rotation": s.WheelRotation = int.TryParse(v, out var wr) ? Math.Clamp(wr, 0, 3600) : 0; break;
+                case "ffb_mode": s.FfbPhysics = v == "physics"; break;
+                case "steer_anim": s.SteerAnim = v == "1"; break;
+                case "steer_linear": s.SteerLinear = v == "1"; break;
+                case "car_rotation": s.CarRotation = int.TryParse(v, out var cr) ? Math.Clamp(cr, 0, 3600) : 0; break;
+                case "bike_rotation": s.BikeRotation = int.TryParse(v, out var br) ? Math.Clamp(br, 0, 3600) : 0; break;
+                case var key when key.StartsWith("ffb_") && s.Ffb.ContainsKey(key[4..]):
+                    if (int.TryParse(v, out var fg)) s.Ffb[key[4..]] = Math.Clamp(fg, 0, 200);
+                    break;
             }
         return s;
     }
@@ -262,6 +292,9 @@ public sealed class GameSettings
         sb.Append($"telemetry_target={target}\ntelemetry={(Telemetry ? target : "off")}\ntelemetry_format={(TelemetryFormat == "fh" ? "fh" : "fm7")}\n");
         sb.Append($"telemetry_hz={(Options.TelemetryRates.Any(x => x.Value == TelemetryHz) ? TelemetryHz : 60)}\n");
         sb.Append($"game_folder={new string(GameFolder.Where(c => !char.IsControl(c)).ToArray()).Trim()}\n");
+        sb.Append($"wheel_strength={Math.Clamp(WheelStrength, 0, 100)}\nwheel_spring={Math.Clamp(WheelSpring, 0, 100)}\nwheel_reverse={B(WheelReverse)}\nwheel_rotation={Math.Clamp(WheelRotation, 0, 3600)}\n");
+        sb.Append($"ffb_mode={(FfbPhysics ? "physics" : "game")}\nsteer_anim={B(SteerAnim)}\nsteer_linear={B(SteerLinear)}\ncar_rotation={Math.Clamp(CarRotation, 0, 3600)}\nbike_rotation={Math.Clamp(BikeRotation, 0, 3600)}\n");
+        foreach (var k in FfbKeys) sb.Append($"ffb_{k}={Math.Clamp(Ffb.GetValueOrDefault(k, 100), 0, 200)}\n");
         foreach (var (k, v) in keep) sb.Append($"{k}={v}\n");
         Directory.CreateDirectory(Paths.User);
         File.WriteAllText(Paths.SettingsFile, sb.ToString());

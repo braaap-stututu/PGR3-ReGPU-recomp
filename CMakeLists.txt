@@ -162,6 +162,15 @@ target_link_libraries(pgr3 PRIVATE "${PGR3_FFMPEG}/lib/avcodec.lib" "${PGR3_FFMP
 file(GLOB PGR3_FFMPEG_DLLS "${PGR3_FFMPEG}/bin/avcodec-*.dll" "${PGR3_FFMPEG}/bin/avutil-*.dll" "${PGR3_FFMPEG}/bin/swresample-*.dll"
     "${PGR3_FFMPEG}/bin/avformat-*.dll")
 add_custom_command(TARGET pgr3 POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different ${PGR3_FFMPEG_DLLS} $<TARGET_FILE_DIR:pgr3>)
+# Racing wheels, controllers XInput doesn't see and their bindings through SDL3 (zlib; src/input/wheel.cpp, from the
+# PGR4 port), linked dynamically: thirdparty/sdl3 is SDL3's VC development package (include, lib with SDL3.dll).
+set(PGR3_SDL3 "${CMAKE_SOURCE_DIR}/thirdparty/sdl3")
+if(NOT EXISTS "${PGR3_SDL3}/include/SDL3/SDL.h")
+    message(FATAL_ERROR "thirdparty/sdl3 is missing: copy SDL3's VC development package there (include, lib)")
+endif()
+target_include_directories(pgr3 PRIVATE "${PGR3_SDL3}/include")
+target_link_libraries(pgr3 PRIVATE "${PGR3_SDL3}/lib/SDL3.lib")
+add_custom_command(TARGET pgr3 POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different "${PGR3_SDL3}/lib/SDL3.dll" $<TARGET_FILE_DIR:pgr3>)
 if(EXISTS "${PGR3_OPENXR}/bin/openxr_loader.dll")
     add_custom_command(TARGET pgr3 POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different "${PGR3_OPENXR}/bin/openxr_loader.dll" $<TARGET_FILE_DIR:pgr3>)
 endif()

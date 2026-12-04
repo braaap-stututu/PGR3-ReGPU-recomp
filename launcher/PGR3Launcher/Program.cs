@@ -54,7 +54,7 @@ internal static class Program
             Platform.Error(Title, "The launcher needs Microsoft Edge WebView2 (part of Windows 11).\n\n" + ex.Message);
             return 1;
         }
-        _ = new Bridge(new Shell(window));
+        _ = new Bridge(new Shell(window)) { Controls = new BindingsHost(window) };
         window.WaitForClose();
         return 0;
     }

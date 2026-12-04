@@ -26,3 +26,15 @@
 //   frame throttle: sub_821507A0 (frame function) blocks on the previous frame's fence through sub_823D0D50 (call at
 //   821508DC, option byte 825445D8, fence saved at 82501D04); D3D block-on-fence 823D0B48 / hang check 823DEE80.
 //   "update drivers" 8227E0F8 -> 8226EA20: double-buffered vertex-buffer lock (823D4888 -> 823D4498).
+//
+// Car physics and controls (session 12; hooks/physics_step.cpp, driver_inputs.cpp, steering_linear.cpp,
+// steering_anim.cpp; layout in physics/car_layout.h):
+//   cars step    8217EED0(world, group, dt): each car of a list (stride 0x5EB0) through
+//   car step     821796B8(car, dt f1): 600 Hz sub-steps (dt x 600 at 0x8200203C, clamped 1..10), guest thread 2
+//   wheel update 821801F8(wheel, dt): wheel = car+0x55A0+k*0x160 (its +304 the car); sets the steer angle (+40), the
+//                handbrake (car+0x2682) as torque car+0x2530 on the rears
+//   front angle  82176078(steering = car+0x5B4C, side 0/1): Ackermann from the turn at +0, clamped to full lock car+0x2560
+//   steering     821768F0: the speed-sensitive controller (writes steering +0 and +8)
+//   gearbox step 82173C88(gearbox = car+0x5B20): shifts on car+0x2680 (up) / 0x2681 (down) once per latch (+0x1D)
+//   engine       82173EA0(gearbox, dt f1): declutch +0x10, engagement +0x14
+//   wheel on screen 8228B8E8(render state, slot): stores car+0x5B54 / full lock at state+12+slot*4

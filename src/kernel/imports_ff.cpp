@@ -4,7 +4,7 @@
 // (src/input/wheel/wheel_ff.h). Those two modules aren't loaded images here, so XexGetModuleHandle
 // gives them handles of their own (HostModuleHandle) and XexGetProcedureAddress the address of a host
 // function for the ordinals below (HostProcedure, IndirectAddHost); any other ordinal is logged and not
-// found, as before. The effects play on the racing wheels (src/input/wheel/wheel_system.cpp).
+// found, as before. The effects play on the racing wheel through SDL (src/input/wheel.cpp, from the PGR4 port).
 //
 // Ported from Forza Horizon 1: ReImagined (SDK patch 0101, xboxkrnl_hid.cpp and xam_input.cpp; BSD
 // 3-Clause, see NOTICE-wheel.md). With an XOVERLAPPED a call completes at once and returns
@@ -17,16 +17,23 @@
 #include <vector>
 
 #include "indirect.h"
-#include "input/wheel/wheel_ff.h"
-#include "input/wheel/wheel_system.h"
+#include "input/wheel.h"
+#include "input/wheel_effects.h"
 #include "kernel/imports.h"
-
-wheel::System& GameWheels(); // imports_xam.cpp
 
 namespace
 {
 constexpr uint32_t kStatusDeviceNotConnected = 0xC000009D;
 constexpr uint32_t kKernelHandle = 0xFFFE0000, kXamHandle = 0xFFFE0010;
+
+// The effect at a guest address (29 big-endian words), decoded.
+wheel::Effect GuestEffect(uint32_t address)
+{
+    uint32_t words[wheel::kEffectWords];
+    for (uint32_t i = 0; i < wheel::kEffectWords; i++)
+        words[i] = LoadBE32(address + 4 * i);
+    return wheel::Decode(words);
+}
 
 uint32_t FfDone(bool ok, uint32_t overlapped)
 {
@@ -59,10 +66,10 @@ void FfGetDeviceInfo(PPCContext& __restrict ctx, uint8_t*)
     const uint32_t info = ctx.r4.u32;
     if (!info)
         return Return(ctx, X_STATUS_INVALID_PARAMETER);
-    if (!GameWheels().FfAvailable())
+    if (!WheelHasForceFeedback())
         return Return(ctx, kStatusDeviceNotConnected);
     StoreBE32(info, 0);
-    StoreBE32(info + 4, wheel::kFfMaxBlocks);
+    StoreBE32(info + 4, wheel::kMaxBlocks);
     Return(ctx, X_STATUS_SUCCESS);
 }
 
@@ -71,12 +78,11 @@ void FfSetEffect(PPCContext& __restrict ctx, uint8_t*)
 {
     Once("XInputdFFSetEffect");
     const uint32_t effects = ctx.r4.u32, count = ctx.r5.u32;
-    if (!effects || !count || count > wheel::kFfMaxBlocks)
+    if (!effects || !count || count > wheel::kMaxBlocks)
         return Return(ctx, X_STATUS_INVALID_PARAMETER);
-    bool ok = true;
     for (uint32_t i = 0; i < count; i++)
-        ok = GameWheels().FfSetEffect(wheel::DecodeFfEffect(GuestPtr<uint8_t>(effects + i * 4 * uint32_t(wheel::kFfEffectWords)))) && ok;
-    Return(ctx, FfDone(ok, ctx.r6.u32));
+        WheelFfDefine(GuestEffect(effects + i * 4 * wheel::kEffectWords));
+    Return(ctx, FfDone(WheelHasForceFeedback(), ctx.r6.u32));
 }
 
 // (handle, effect, flags, overlapped): flags say what changed (0x400 the type's parameters, 0x100 the gain).
@@ -85,7 +91,8 @@ void FfUpdateEffect(PPCContext& __restrict ctx, uint8_t*)
     Once("XInputdFFUpdateEffect");
     if (!ctx.r4.u32)
         return Return(ctx, X_STATUS_INVALID_PARAMETER);
-    Return(ctx, FfDone(GameWheels().FfSetEffect(wheel::DecodeFfEffect(GuestPtr<uint8_t>(ctx.r4.u32))), ctx.r6.u32));
+    WheelFfDefine(GuestEffect(ctx.r4.u32));
+    Return(ctx, FfDone(WheelHasForceFeedback(), ctx.r6.u32));
 }
 
 // (handle, operations, count, loop count, overlapped): `count` pairs of (block, operation).
@@ -93,26 +100,27 @@ void FfEffectOperation(PPCContext& __restrict ctx, uint8_t*)
 {
     Once("XInputdFFEffectOperation");
     const uint32_t ops = ctx.r4.u32, count = ctx.r5.u32;
-    if (!ops || !count || count > wheel::kFfMaxBlocks)
+    if (!ops || !count || count > wheel::kMaxBlocks)
         return Return(ctx, X_STATUS_INVALID_PARAMETER);
-    bool ok = true;
     for (uint32_t i = 0; i < count; i++)
-        ok = GameWheels().FfOperate(LoadBE32(ops + 8 * i), LoadBE32(ops + 8 * i + 4)) && ok;
-    Return(ctx, FfDone(ok, ctx.r7.u32));
+        WheelFfOperate(LoadBE32(ops + 8 * i), LoadBE32(ops + 8 * i + 4));
+    Return(ctx, FfDone(WheelHasForceFeedback(), ctx.r7.u32));
 }
 
 // (handle, command, overlapped): HID PID device control (the game sends 3, stop all).
 void FfDeviceControl(PPCContext& __restrict ctx, uint8_t*)
 {
     Once("XInputdFFDeviceControl");
-    Return(ctx, FfDone(GameWheels().FfControl(ctx.r4.u32), ctx.r5.u32));
+    WheelFfControl(ctx.r4.u32);
+    Return(ctx, FfDone(WheelHasForceFeedback(), ctx.r5.u32));
 }
 
 // (handle, gain 0-255, overlapped)
 void FfSetDeviceGain(PPCContext& __restrict ctx, uint8_t*)
 {
     Once("XInputdFFSetDeviceGain");
-    Return(ctx, FfDone(GameWheels().FfSetGain(ctx.r4.u32), ctx.r5.u32));
+    WheelFfDeviceGain(ctx.r4.u32);
+    Return(ctx, FfDone(WheelHasForceFeedback(), ctx.r5.u32));
 }
 
 // Every call completes at once.
@@ -129,7 +137,8 @@ void FfSetRumble(PPCContext& __restrict ctx, uint8_t*)
     if (!v)
         return Return(ctx, X_STATUS_INVALID_PARAMETER);
     const uint16_t left = __builtin_bswap16(*GuestPtr<uint16_t>(v)), right = __builtin_bswap16(*GuestPtr<uint16_t>(v + 2));
-    Return(ctx, FfDone(GameWheels().FfRumble(left, right), ctx.r5.u32));
+    WheelFfRumble(left, right);
+    Return(ctx, FfDone(WheelHasForceFeedback(), ctx.r5.u32));
 }
 
 // (user, level*): the profile's vibration setting; the XInputFF library sends no rumble for 0.

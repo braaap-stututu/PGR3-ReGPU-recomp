@@ -127,6 +127,14 @@ void Load()
             g_settings.quality = uint32_t(atoi(value.c_str()));
         else if (key == "sharpness")
             g_settings.sharpness = float(atof(value.c_str()));
+        else if (key == "wheel_strength")
+            g_settings.wheelStrength = uint32_t(atoi(value.c_str()));
+        else if (key == "wheel_spring")
+            g_settings.wheelSpring = uint32_t(atoi(value.c_str()));
+        else if (key == "wheel_reverse")
+            g_settings.wheelReverse = value == "1";
+        else if (key == "wheel_rotation")
+            g_settings.wheelRotation = uint32_t(atoi(value.c_str()));
         else
             g_settings.extra[key] = value;
     }
@@ -151,6 +159,16 @@ void Load()
         g_settings.quality = uint32_t(atoi(v));
     if (const char* v = getenv("PGR3_SHARPNESS"))
         g_settings.sharpness = float(atof(v));
+    if (const char* v = getenv("PGR3_WHEEL_STRENGTH"))
+        g_settings.wheelStrength = uint32_t(atoi(v));
+    if (const char* v = getenv("PGR3_WHEEL_SPRING"))
+        g_settings.wheelSpring = uint32_t(atoi(v));
+    if (const char* v = getenv("PGR3_WHEEL_REVERSE"))
+        g_settings.wheelReverse = atoi(v) != 0;
+    if (const char* v = getenv("PGR3_WHEEL_ROTATION"))
+        g_settings.wheelRotation = uint32_t(atoi(v));
+    g_settings.wheelStrength = std::min<uint32_t>(g_settings.wheelStrength, 100);
+    g_settings.wheelSpring = std::min<uint32_t>(g_settings.wheelSpring, 100);
     g_settings.quality = std::min<uint32_t>(g_settings.quality, 4);
     g_settings.sharpness = std::clamp(g_settings.sharpness, 0.0f, 1.0f);
     if (const char* v = getenv("PGR3_FULLSCREEN"))
@@ -259,6 +277,8 @@ void SaveSettings()
     out << "upscaler=" << UpscalerName(s.upscaler) << "\n";
     out << "upscale_quality=" << s.quality << "\n";
     out << "sharpness=" << s.sharpness << "\n";
+    out << "wheel_strength=" << s.wheelStrength << "\nwheel_spring=" << s.wheelSpring << "\nwheel_reverse=" << (s.wheelReverse ? 1 : 0)
+        << "\nwheel_rotation=" << s.wheelRotation << "\n";
     for (const auto& [k, v] : s.extra) // the launcher's and the wheel's keys, as they were
         out << k << "=" << v << "\n";
 }

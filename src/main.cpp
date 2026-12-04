@@ -5,7 +5,7 @@
 #include <windows.h>
 #include <timeapi.h>
 
-#include "input/wheel/wheel_system.h"
+#include "input/wheel.h"
 #include "kernel/runtime.h"
 #include "kernel/thread.h"
 #include "loader.h"
@@ -30,10 +30,6 @@ __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 
 int main(int argc, char** argv)
 {
-    // The launcher's Wheel stuff tab: racing wheels, pedals, shifters and handbrakes as the game sees
-    // them (src/input/wheel/wheel_probe.cpp). Nothing of the game is loaded.
-    if (argc > 1 && strcmp(argv[1], "--wheel-probe") == 0)
-        return wheel::ProbeMain();
     CrashHandlerInit();
     // Timer resolution while the window is hidden (session 26, PERF-PLAN L38): Windows 11 drops a process's
     // timeBeginPeriod(1) request while it has no visible window (minimized or covered), so Sleep(1) and
@@ -79,6 +75,7 @@ int main(int argc, char** argv)
         }
     }
     RuntimeInit(gameDir);
+    WheelStart(); // input/wheel.cpp: wheels and other controllers through SDL (early: the game asks for player 1 soon)
     ThreadSystemInit(g_title.tlsTemplate, g_title.tlsDataSize, g_title.tlsSlotCount);
 
     void StartThreadProfiler();

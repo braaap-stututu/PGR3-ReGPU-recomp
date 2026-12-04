@@ -32,7 +32,7 @@ if (-not $NoBuild) {
   if ($LASTEXITCODE -ne 0) { throw "the game build failed" }
 }
 $gameFiles = @("pgr3.exe", "dxcompiler.dll", "dxil.dll", "amd_fidelityfx_loader_vk.dll", "amd_fidelityfx_upscaler_vk.dll",
-  "avcodec-62.dll", "avformat-62.dll", "avutil-60.dll", "swresample-6.dll")
+  "avcodec-62.dll", "avformat-62.dll", "avutil-60.dll", "swresample-6.dll", "SDL3.dll")
 foreach ($f in $gameFiles) { if (-not (Test-Path (Join-Path $rel $f))) { throw "build\rel\$f is missing." } }
 
 # ---- the folder
@@ -109,6 +109,7 @@ $licences = [ordered]@{
   "meshoptimizer-LICENSE.md"      = "thirdparty\meshoptimizer\LICENSE.md"
   "smaa-LICENSE.txt"              = "thirdparty\aa\smaa\LICENSE.txt"
   "cmaa2-license.txt"             = "thirdparty\aa\cmaa2\license.txt"
+  "SDL3-LICENSE.txt"              = "thirdparty\sdl3\licenses\SDL3\LICENSE.txt"
 }
 foreach ($k in $licences.Keys) {
   $src = Join-Path $root $licences[$k]

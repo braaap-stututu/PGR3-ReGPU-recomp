@@ -1,5 +1,59 @@
 # PGR3 ReGPU: notes
 
+## Start here (session 12)
+
+**State (2026-12-04, Windows PC with the user's SIMAGIC Alpha EVO Pro):** main has session 12 merged: the cockpit/upscaler
+fix, the launcher's upscaler notes, release v0.4.1-beta, and the racing wheel port from PGR4 (SDL3). This PC's checkout
+was brought up to date first (it was at session 5): ReGPU stack 106 patches, thirdparty/ReGPU-vk (pgr3vk), thirdparty/dxc
+= DXC 1.9.2609.5 (the official release, from G:\claude code projects\ReGPU-V\work\deps\dxc\x, with its licences),
+thirdparty/sdl3 = SDL 3.4.20 (include/lib from the PGR4 port, licences from FM3's). build\rel is the Vulkan build;
+build\rel-d3d12 isn't built here.
+
+**Testing on this PC:** fm3.exe (the user's FM3 release) is often running and holds debug port 7342: scripted runs use
+`$Pgr3Port = 7352` and `REGPU_DEBUG_PORT=7352` (else shots/commands reach FM3). The user's wheel is plugged in: scripted
+runs start with `PGR3_NO_WHEEL=1` (tools/pgr3ctl.ps1; `-Env @{ PGR3_WHEEL_TEST = "1" }` opens it, only with the user at
+the wheel). The user's own runs log to out\run\pgr3.log (play.cmd/launcher, out\user settings).
+
+**GitHub issue 1 (cockpit, Vulkan, 4K): fixed in ReGPU-vk dd0db9f (pushed to the fork's pgr3vk), released in v0.4.1-beta.**
+The reporter ran the Speed preset "Extreme" (scene at 33%). Any scene scale broke the in-car view: (1) the scene ended at
+the first full-screen resolve, but PGR3 resolves the world, draws it back and then draws cabin/wheel/glass with depth
+tests: those drew at full size against scene-scale depth (wheel, hands, the car's roof gone). Now a resolve followed by a
+draw-back of the scene image and depth-tested drawing into the same surfaces doesn't end the next frame's scene
+(REGPU_SCENE_END_FIRST=1 old); a re-copy of the scene surface right after its upscaled resolve is kept
+(REGPU_RERESOLVE_SCENE=1 old; the bumper view resolves twice). (2) FSR 1 wrote alpha 1; PGR3's auto-exposure weights
+luminance by the scene's alpha (cabin 0): blown-out white. EASU/RCAS now keep alpha. Checked 4K, 5 cameras, native vs
+Extreme vs FSR 1 67%/33%: equal. **The D3D12 build (thirdparty/ReGPU stack) still has both bugs.** Wall clipping (same
+issue) not reproduced. Reply posted on the issue; issue 2 (disc revision: "Europe Rev 3" works) closed by its reporter;
+issue 3 (brightness setting) open.
+- Upscalers vs native (launcher notes, 227298a): 1440p race (user's settings) native 345 fps, FSR 1 67% 348 (same, draw
+  thread 99%), FSR 3 67% 334 with worse 0.1% lows (141 vs 191) and 5-10x stutters; 4K grid FSR 1 +35-65%.
+
+**Racing wheel: SDL3, ported from the PGR4 port (branch physics-ffb, PRs zer0ducksgiven/PGR4-ReGPU 27/28), user-tested
+(20 + 8 min on the SIMAGIC: all features fired, no errors, "seemed fine").** The FH1/FM3 DirectInput code
+(src/input/wheel/*, --wheel-probe) is gone. src/input/wheel.cpp etc. as PGR4's (env PGR3_*); imports_ff.cpp keeps PGR3's
+XInputdFF serving, played through WheelFf*; imports_xam: the wheel adds to player 1, SDL pads after the XInput pads,
+the Controls tab's key/pad bindings (PGR4's Bindings/Pressed/RemapPad); settings wheel_strength/spring/reverse/rotation.
+Launcher: Controls tab (PGR4's BindingsHost/Joysticks/WheelBindings, bindings.html/js; bike controls hidden; the main
+page's saves keep the Controls tab's settings). PGR3's own car, found this session (src/hooks/addresses.h, physics/car_layout.h):
+- Physics: sub_8217EED0(world, group, dt) steps each car with **sub_821796B8(car, dt)** on guest thread 2, 60 Hz, which
+  runs 600 Hz sub-steps (dt x 600 at 0x8200203C, 1..10): wheel updates sub_821801F8(wheel, dt) (wheel = car+0x55A0+k*0x160,
+  its +304 the car), gearbox step sub_82173C88(gearbox), engine sub_82173EA0(gearbox, dt). hooks/physics_step.cpp hooks
+  the car step: PGR3_PHYSREC=<file> records the player car each step (tools/physrec.py summary/corr/vcorr/show).
+- Corrections to session 7: wheel centre (world) is wheel +0xE0 (+0xC0 isn't a position); the steer angle is positive
+  right; **car+0x267C (processed steering) is positive LEFT** (telemetry's Forza steer was mirrored: fixed).
+- Tyre forces aren't stored: ffb_model.cpp computes each tyre's lateral force = load x 2.0 sin(1.7 atan(7 slip))
+  (fitted to an AI race: r = 0.94 with m x lateral accel); aligning scale 0.9 calibrated to PGR4's feel.
+- Steering: front angle = sub_82176078(steering car+0x5B4C, side) (Ackermann from the controller's turn at +0, clamped to
+  full lock car+0x2560, 0.65-0.70 rad); the speed-sensitive controller sub_821768F0 (12% of lock at full input at
+  100-200 km/h). Linear steering overrides sub_82176078's result. On-screen wheel: sub_8228B8E8(render state, slot) stores
+  car+0x5B54 / lock at state+12+slot*4; steering_anim.cpp overrides it (whether PGR3 also smooths the pose: unchecked).
+- Controls at car+0x2670 (PGR4's layout): +4 throttle, +8 brake, +0xC steering, +0x10/+0x11 gear up/down, +0x12 handbrake.
+  Gearbox at car+0x5B20 (PGR4's layout): +0 engine rad/s, +0xC momentum (inertia 0.36), +0x10 declutch, +0x14
+  engagement, +0x1D latch, +0x1E gear, +0x28 car. Handbrake torque car+0x2530 (rear wheels, in the wheel update).
+  Idle/redline rpm car+0x2588/+0x2610.
+- **Open:** the D3D12 build (needs build\rel-d3d12); FSR 3/4/DLSS in the in-car view; the wall clipping in issue 1;
+  issue 3 (brightness); the on-screen wheel's pose smoothing; per-car feel tuning (user feedback).
+
 ## Start here (session 11)
 
 **Windows PC synced to GitHub (2026-11-29): the user asked for the latest version here, to make a launcher for it.**

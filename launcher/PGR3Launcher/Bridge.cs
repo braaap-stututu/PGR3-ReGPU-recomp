@@ -5,12 +5,16 @@ namespace PGR3Launcher;
 
 /// <summary>
 /// The page's calls: { id, cmd, args } over the window's message channel (wwwroot/host.js), answered with
-/// { id, ok, result | error }; progress as { event, data }. From the FM3 launcher's Bridge.cs.
+/// { id, ok, result | error }; progress as { event, data }. From the FM3 launcher's Bridge.cs. Messages tagged with a
+/// frame ({ frame, msg }) are the Controls tab's, for BindingsHost (from the PGR4 launcher).
 /// </summary>
 public sealed class Bridge
 {
     static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     readonly Shell _window;
+
+    /// <summary>The Controls tab's wheel bindings and force feedback.</summary>
+    public BindingsHost? Controls { get; init; }
 
     public Bridge(Shell shell)
     {
@@ -22,6 +26,11 @@ public sealed class Bridge
     {
         JsonNode? msg;
         try { msg = JsonNode.Parse(text); } catch { return; }
+        if (msg?["frame"] is not null)
+        {
+            Controls?.OnMessage(msg["msg"]);
+            return;
+        }
         var id = msg?["id"]?.GetValue<int>() ?? 0;
         var cmd = msg?["cmd"]?.GetValue<string>() ?? "";
         var args = msg?["args"];
@@ -43,6 +52,9 @@ public sealed class Bridge
         switch (cmd)
         {
             case "state": return State();
+            case "controls.active":
+                if (Controls is not null) Controls.Active = a!.GetValue<bool>();
+                return null;
             case "save":
                 SaveFromPage(a.Deserialize<GameSettings>(Json)!);
                 return State();
@@ -108,7 +120,19 @@ public sealed class Bridge
 
     static void SaveFromPage(GameSettings fromPage)
     {
-        fromPage.GameFolder = GameSettings.Load().GameFolder;
+        var file = GameSettings.Load();
+        fromPage.GameFolder = file.GameFolder;
+        // The Controls tab's (BindingsHost.cs) are kept as the file has them: the page's copy may be older.
+        fromPage.WheelStrength = file.WheelStrength;
+        fromPage.WheelSpring = file.WheelSpring;
+        fromPage.WheelReverse = file.WheelReverse;
+        fromPage.WheelRotation = file.WheelRotation;
+        fromPage.FfbPhysics = file.FfbPhysics;
+        fromPage.SteerAnim = file.SteerAnim;
+        fromPage.SteerLinear = file.SteerLinear;
+        fromPage.CarRotation = file.CarRotation;
+        fromPage.BikeRotation = file.BikeRotation;
+        fromPage.Ffb = file.Ffb;
         fromPage.Save();
     }
 

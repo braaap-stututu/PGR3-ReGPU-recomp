@@ -26,9 +26,12 @@ function Start-Pgr3Dev([switch]$Fresh, [hashtable]$Env = @{}, [switch]$Visible) 
   $saved = @{}
   # REGPU_UPLOAD_RING_AUTO=0 (session 5): scripted runs keep the ring in one place (system memory unless -Env says
   # REGPU_GPU_UPLOAD_RING=1), so A/Bs aren't disturbed by the auto mode's 30 s trials; -Env @{ REGPU_UPLOAD_RING_AUTO = "1" } for auto.
-  $all = @{ PGR3_USER_DIR = $Pgr3DevUser; REGPU_DEBUG = "1"; REGPU_DEBUG_PORT = "$Pgr3Port"; REGPU_UPLOAD_RING_AUTO = "0" }
+  # PGR3_NO_WHEEL=1 (SDL wheel branch): scripted runs never open a racing wheel, so no force can reach a wheel nobody is
+  # holding (a direct drive wheel is strong); -Env @{ PGR3_WHEEL_TEST = "1" } opens it, for a run the user attends.
+  $all = @{ PGR3_USER_DIR = $Pgr3DevUser; REGPU_DEBUG = "1"; REGPU_DEBUG_PORT = "$Pgr3Port"; REGPU_UPLOAD_RING_AUTO = "0"; PGR3_NO_WHEEL = "1" }
   if (-not $Visible) { $all.PGR3_MINIMIZED = "1" }
   foreach ($k in $Env.Keys) { $all[$k] = $Env[$k] }
+  if ($all.PGR3_WHEEL_TEST -eq "1") { $all.Remove("PGR3_NO_WHEEL") }
   foreach ($k in $all.Keys) { $saved[$k] = [Environment]::GetEnvironmentVariable($k); Set-Item "env:$k" $all[$k] }
   $script:Pgr3DevProc = Start-Process -FilePath $Pgr3DevExe -ArgumentList "`"$Pgr3DevGame`"" -WorkingDirectory $Pgr3DevRun -PassThru
   foreach ($k in $all.Keys) { if ($null -eq $saved[$k]) { Remove-Item "env:$k" -ErrorAction SilentlyContinue } else { Set-Item "env:$k" $saved[$k] } }

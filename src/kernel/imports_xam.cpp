@@ -6,10 +6,12 @@
 #include <deque>
 #include <filesystem>
 #include <fstream>
+#include <map>
+#include <set>
 #include <vector>
 
 #include "hooks/grid_test.h"
-#include "input/wheel/wheel_system.h"
+#include "input/wheel.h"
 #include "kernel/imports.h"
 #include "kernel/runtime.h"
 #include "kernel/thread.h"
@@ -467,58 +469,180 @@ bool GameWindowHasFocus()
     return pid == GetCurrentProcessId();
 }
 
-// The racing wheels, started on first use with the wheel_* settings (settings.ini).
-wheel::System& WheelInput()
+// From the PGR4 port (session 12, with the SDL wheel): the Controls tab's bindings for keys and pads.
+// Keys, mouse buttons and controller inputs bound in the launcher's Controls tab (wheel_bindings.ini; from FM2):
+// "keyboard/k<virtual key>" (mouse buttons are virtual keys 1-6) and "pad/b<n>", "pad/a<n>[-]" in the standard
+// gamepad layout (b0 A ... b6 LT, b7 RT ... b15 D-pad right; a0 left stick X ... a3 right stick Y). A pad input
+// with keys bound uses those instead of its default key; one with controller inputs bound takes them from the
+// controller instead of its own button. Wheels, pedals and button boxes are read by input/wheel.cpp. Read once at start.
+struct PadSource
 {
-    static wheel::System& sys = [] () -> wheel::System& {
-        wheel::SetLog([](const char* line) { Log("%s", line); });
-        wheel::System& s = wheel::System::Get();
-        s.Start(wheel::Config::From([](const char* key) { return GetSettings().Extra(key); }));
-        s.SetFocusCheck(true);
-        return s;
+    char kind; // 'b' button, 'a' axis
+    int index;
+    bool reverse;
+};
+struct Bound
+{
+    std::vector<int> keys;
+    std::vector<PadSource> pad;
+};
+
+const std::map<std::string, Bound>& Bindings()
+{
+    static const std::map<std::string, Bound> bound = [] {
+        std::map<std::string, Bound> m;
+        std::ifstream in(UserDir() / "wheel_bindings.ini");
+        for (std::string line; std::getline(in, line);)
+        {
+            const size_t eq = line.find('=');
+            if (line.empty() || line[0] == '#' || line[0] == ';' || eq == std::string::npos)
+                continue;
+            const std::string target = line.substr(0, eq);
+            for (size_t at = line.find("keyboard/k", eq); at != std::string::npos; at = line.find("keyboard/k", at + 1))
+                if (const int vk = atoi(line.c_str() + at + 10); vk > 0 && vk < 256)
+                    m[target].keys.push_back(vk);
+            for (size_t at = line.find("pad/", eq); at != std::string::npos; at = line.find("pad/", at + 1))
+            {
+                const char kind = line[at + 4];
+                const int index = atoi(line.c_str() + at + 5);
+                const size_t end = line.find(',', at);
+                const bool reverse = line[(end == std::string::npos ? line.find_last_not_of(" \r") + 1 : end) - 1] == '-';
+                if ((kind == 'b' && index >= 0 && index < 16) || (kind == 'a' && index >= 0 && index < 4))
+                    m[target].pad.push_back({ kind, index, reverse });
+            }
+        }
+        if (!m.empty())
+            Log("controls: %zu pad inputs bound to keys, mouse or controller (wheel_bindings.ini)", m.size());
+        return m;
     }();
-    return sys;
+    return bound;
 }
 
-// onWheel: user 0 is a racing wheel, whose right stick and left stick Y carry the gear, the clutch
-// and the handbrake, so the keyboard's camera keys stay off it.
-void AddKeyboard(PadState& s, bool onWheel)
+// The pad input's bound keys if it has any, else its default key, unless another input has that key bound (a key
+// does one thing: bound to the throttle, the up arrow no longer also presses D-pad up).
+bool Pressed(const char* target, int defaultKey)
+{
+    const auto& bound = Bindings();
+    if (const auto it = bound.find(target); it != bound.end() && !it->second.keys.empty())
+        return std::any_of(it->second.keys.begin(), it->second.keys.end(), Key);
+    static const std::set<int> taken = [&] {
+        std::set<int> keys;
+        for (const auto& [name, b] : bound)
+            keys.insert(b.keys.begin(), b.keys.end());
+        return keys;
+    }();
+    return defaultKey && !taken.count(defaultKey) && Key(defaultKey);
+}
+
+// A controller's inputs as bound (Bindings): each pad input with controller inputs bound is driven by those
+// (any of them, the largest for triggers and steering) instead of its own button, stick or trigger.
+void RemapPad(PadState& s)
+{
+    const auto& bound = Bindings();
+    if (bound.empty())
+        return;
+    static const uint16_t kStandard[16] = { XINPUT_GAMEPAD_A, XINPUT_GAMEPAD_B, XINPUT_GAMEPAD_X, XINPUT_GAMEPAD_Y,
+        XINPUT_GAMEPAD_LEFT_SHOULDER, XINPUT_GAMEPAD_RIGHT_SHOULDER, 0, 0, XINPUT_GAMEPAD_BACK, XINPUT_GAMEPAD_START,
+        XINPUT_GAMEPAD_LEFT_THUMB, XINPUT_GAMEPAD_RIGHT_THUMB, XINPUT_GAMEPAD_DPAD_UP, XINPUT_GAMEPAD_DPAD_DOWN,
+        XINPUT_GAMEPAD_DPAD_LEFT, XINPUT_GAMEPAD_DPAD_RIGHT };
+    const PadState raw = s;
+    // A source's value, 0..1 (sticks: -1..1).
+    auto value = [&](const PadSource& p) -> float {
+        if (p.kind == 'a')
+        {
+            const int16_t v[4] = { raw.lx, raw.ly, raw.rx, raw.ry };
+            return (p.reverse ? -1.0f : 1.0f) * float(v[p.index]) / 32767.0f;
+        }
+        if (p.index == 6)
+            return raw.leftTrigger / 255.0f;
+        if (p.index == 7)
+            return raw.rightTrigger / 255.0f;
+        return (raw.buttons & kStandard[p.index]) ? 1.0f : 0.0f;
+    };
+    static const std::pair<const char*, uint16_t> buttons[] = { { "a", XINPUT_GAMEPAD_A }, { "b", XINPUT_GAMEPAD_B },
+        { "x", XINPUT_GAMEPAD_X }, { "y", XINPUT_GAMEPAD_Y }, { "lb", XINPUT_GAMEPAD_LEFT_SHOULDER },
+        { "rb", XINPUT_GAMEPAD_RIGHT_SHOULDER }, { "back", XINPUT_GAMEPAD_BACK }, { "start", XINPUT_GAMEPAD_START },
+        { "ls", XINPUT_GAMEPAD_LEFT_THUMB }, { "rs", XINPUT_GAMEPAD_RIGHT_THUMB }, { "up", XINPUT_GAMEPAD_DPAD_UP },
+        { "down", XINPUT_GAMEPAD_DPAD_DOWN }, { "left", XINPUT_GAMEPAD_DPAD_LEFT }, { "right", XINPUT_GAMEPAD_DPAD_RIGHT } };
+    for (const auto& [target, bit] : buttons)
+        if (const auto it = bound.find(target); it != bound.end() && !it->second.pad.empty())
+        {
+            bool on = false;
+            for (const PadSource& p : it->second.pad)
+                on |= value(p) >= 0.5f;
+            s.buttons = uint16_t((s.buttons & ~bit) | (on ? bit : 0));
+        }
+    auto trigger = [&](const char* target, uint8_t& out) {
+        if (const auto it = bound.find(target); it != bound.end() && !it->second.pad.empty())
+        {
+            float v = 0;
+            for (const PadSource& p : it->second.pad)
+                v = std::max(v, std::fabs(value(p)));
+            out = uint8_t(std::lround(std::min(v, 1.0f) * 255.0f));
+        }
+    };
+    trigger("throttle", s.rightTrigger);
+    trigger("brake", s.leftTrigger);
+    // Steering: a bound stick, and buttons for each side.
+    float steer = 0;
+    bool steerBound = false;
+    if (const auto it = bound.find("steer"); it != bound.end() && !it->second.pad.empty())
+        for (const PadSource& p : it->second.pad)
+            if (p.kind == 'a' && std::fabs(value(p)) > std::fabs(steer))
+                steer = value(p), steerBound = true;
+    for (const auto& [target, sign] : { std::pair{ "steerleft", -1.0f }, { "steerright", 1.0f } })
+        if (const auto it = bound.find(target); it != bound.end())
+            for (const PadSource& p : it->second.pad)
+                if (value(p) >= 0.5f)
+                    steer = sign, steerBound = true; // only while held: the stick steers otherwise
+    if (steerBound)
+        s.lx = int16_t(std::lround(std::clamp(steer, -1.0f, 1.0f) * 32767.0f));
+    // The right stick's directions, by button (only while held, like steering).
+    for (const auto& [target, axis, value16] : { std::tuple{ "lookleft", &s.rx, int16_t(-32767) }, { "lookright", &s.rx, int16_t(32767) },
+             { "lookdown", &s.ry, int16_t(-32767) }, { "lookup", &s.ry, int16_t(32767) } })
+        if (const auto it = bound.find(target); it != bound.end())
+            for (const PadSource& p : it->second.pad)
+                if (value(p) >= 0.5f)
+                    *axis = value16;
+}
+
+void AddKeyboard(PadState& s)
 {
     if (!GameWindowHasFocus())
         return;
     struct Map
     {
+        const char* target;
         int vk;
         uint16_t button;
     };
     static const Map buttons[] = {
-        { VK_UP, XINPUT_GAMEPAD_DPAD_UP }, { VK_DOWN, XINPUT_GAMEPAD_DPAD_DOWN }, { VK_LEFT, XINPUT_GAMEPAD_DPAD_LEFT },
-        { VK_RIGHT, XINPUT_GAMEPAD_DPAD_RIGHT }, { VK_ESCAPE, XINPUT_GAMEPAD_START }, { VK_TAB, XINPUT_GAMEPAD_BACK },
-        { 'Q', XINPUT_GAMEPAD_LEFT_SHOULDER }, { 'E', XINPUT_GAMEPAD_RIGHT_SHOULDER }, { VK_RETURN, XINPUT_GAMEPAD_A },
-        { VK_BACK, XINPUT_GAMEPAD_B }, { VK_SPACE, XINPUT_GAMEPAD_X }, { 'Y', XINPUT_GAMEPAD_Y },
+        { "up", VK_UP, XINPUT_GAMEPAD_DPAD_UP }, { "down", VK_DOWN, XINPUT_GAMEPAD_DPAD_DOWN },
+        { "left", VK_LEFT, XINPUT_GAMEPAD_DPAD_LEFT }, { "right", VK_RIGHT, XINPUT_GAMEPAD_DPAD_RIGHT },
+        { "start", VK_ESCAPE, XINPUT_GAMEPAD_START }, { "back", VK_TAB, XINPUT_GAMEPAD_BACK },
+        { "lb", 'Q', XINPUT_GAMEPAD_LEFT_SHOULDER }, { "rb", 'E', XINPUT_GAMEPAD_RIGHT_SHOULDER },
+        { "a", VK_RETURN, XINPUT_GAMEPAD_A }, { "b", VK_BACK, XINPUT_GAMEPAD_B }, { "x", VK_SPACE, XINPUT_GAMEPAD_X },
+        { "y", 'Y', XINPUT_GAMEPAD_Y }, { "ls", 0, XINPUT_GAMEPAD_LEFT_THUMB }, { "rs", 0, XINPUT_GAMEPAD_RIGHT_THUMB },
     };
     for (const Map& m : buttons)
-        if (Key(m.vk))
+        if (Pressed(m.target, m.vk))
             s.buttons |= m.button;
-    if (Key('W'))
+    if (Pressed("throttle", 'W'))
         s.rightTrigger = 255;
-    if (Key('S'))
+    if (Pressed("brake", 'S'))
         s.leftTrigger = 255;
-    if (Key('A') != Key('D'))
-        s.lx = Key('A') ? -32767 : 32767;
-    if (onWheel)
-        return;
-    if (Key('J') != Key('L'))
-        s.rx = Key('J') ? -32767 : 32767;
-    if (Key('I') != Key('K'))
-        s.ry = Key('K') ? -32767 : 32767;
+    if (const bool l = Pressed("steerleft", 'A'), r = Pressed("steerright", 'D'); l != r)
+        s.lx = l ? -32767 : 32767;
+    if (const bool l = Pressed("lookleft", 'J'), r = Pressed("lookright", 'L'); l != r)
+        s.rx = l ? -32767 : 32767;
+    if (const bool u = Pressed("lookup", 'I'), d = Pressed("lookdown", 'K'); u != d)
+        s.ry = d ? -32767 : 32767;
 }
 
-// The host XInput pad of a guest user that is no wheel (-1: none).
+// The host XInput pad of a guest user (-1: none). A racing wheel adds to player 1's (src/input/wheel.cpp, SDL).
 int XInputIndex(uint32_t user)
 {
-    const int i = int(user) - WheelInput().Wheels();
-    return i >= 0 && i < XUSER_MAX_COUNT ? i : -1;
+    return user < XUSER_MAX_COUNT ? int(user) : -1;
 }
 
 // XInputGetState for a slot with no pad enumerates the devices every call (CM_Get_Device_Interface_List: ~2% of the
@@ -539,25 +663,25 @@ DWORD CachedXInputGetState(int pad, XINPUT_STATE* x)
     return r;
 }
 
+// Controllers XInput doesn't see (DualSense, DualShock 4, Switch Pro and other DirectInput pads, through SDL's gamepad
+// mapping: src/input/wheel.cpp) are the players after the connected XInput pads, in the order they connected.
+int XInputPadsConnected()
+{
+    int n = 0;
+    XINPUT_STATE x{};
+    for (int pad = 0; pad < XUSER_MAX_COUNT; pad++)
+        n += CachedXInputGetState(pad, &x) == ERROR_SUCCESS;
+    return n;
+}
+
 // Returns false if nothing is connected for this user. gameRead: the game reads the state (not its
 // capabilities or vibration), which moves a wheel's H-pattern gear request on.
 bool ReadPad(uint32_t user, PadState& s, bool gameRead = true)
 {
+    (void)gameRead;
     bool connected = false;
-    const bool isWheel = user < XUSER_MAX_COUNT && int(user) < WheelInput().Wheels();
     XINPUT_STATE x{};
-    if (wheel::Pad p; isWheel && WheelInput().Read(int(user), p, gameRead, GameWindowHasFocus()))
-    {
-        connected = true;
-        s.buttons = p.buttons;
-        s.leftTrigger = p.lt;
-        s.rightTrigger = p.rt;
-        s.lx = p.lx;
-        s.ly = p.ly;
-        s.rx = p.rx;
-        s.ry = p.ry;
-    }
-    else if (const int pad = isWheel ? -1 : XInputIndex(user); pad >= 0 && CachedXInputGetState(pad, &x) == ERROR_SUCCESS)
+    if (const int pad = XInputIndex(user); pad >= 0 && CachedXInputGetState(pad, &x) == ERROR_SUCCESS)
     {
         connected = true;
         s.buttons = x.Gamepad.wButtons; // same bit layout as the 360
@@ -568,10 +692,32 @@ bool ReadPad(uint32_t user, PadState& s, bool gameRead = true)
         s.rx = x.Gamepad.sThumbRX;
         s.ry = x.Gamepad.sThumbRY;
     }
+    else if (const int sdl = int(user) - XInputPadsConnected(); user < XUSER_MAX_COUNT && sdl >= 0)
+    {
+        if (const GamepadInput g = GamepadRead(uint32_t(sdl)); g.present)
+        {
+            connected = true;
+            s.buttons = g.buttons;
+            s.leftTrigger = g.leftTrigger;
+            s.rightTrigger = g.rightTrigger;
+            s.lx = g.lx, s.ly = g.ly, s.rx = g.rx, s.ry = g.ry;
+        }
+    }
+    if (connected)
+        RemapPad(s); // the Controls tab's pad bindings (wheel_bindings.ini)
     if (user == 0)
     {
         connected = true;
-        AddKeyboard(s, isWheel);
+        AddKeyboard(s);
+        // A racing wheel (src/input/wheel.cpp): its steering replaces the left stick's X, its pedals and buttons add
+        // to the pad's.
+        if (const WheelInput w = WheelRead(); w.present)
+        {
+            s.lx = w.steer;
+            s.leftTrigger = std::max(s.leftTrigger, w.brake);
+            s.rightTrigger = std::max(s.rightTrigger, w.gas);
+            s.buttons |= w.buttons;
+        }
         s.buttons |= GridTestButtons(); // grid_test=1: A/START presses from boot to the race build (src/hooks/grid_test.cpp)
         static LiveSwitch autoStart("PGR3_AUTOSTART");
         static const auto start = Clock::now();
@@ -809,21 +955,21 @@ bool ReadPad(uint32_t user, PadState& s, bool gameRead = true)
 }
 }
 
-// The racing wheels for the force feedback calls (src/kernel/imports_ff.cpp).
-wheel::System& GameWheels() { return WheelInput(); }
-
 // XINPUT_CAPABILITIES for a user: type, subtype, flags (BE16), the gamepad's ranges (XINPUT_GAMEPAD at
 // +4), the motors (+16). XamInputGetCapabilities and XamInputGetCapabilitiesEx.
 static uint32_t InputCapabilities(uint32_t user, uint32_t caps)
 {
-    // A racing wheel answers as the Xbox 360 Wireless Racing Wheel (src/input/wheel/wheel_logic.h):
-    // SubType 2; force feedback when the wheel has it, so the game drives it through the XInputdFF
-    // calls (imports_ff.cpp); thumb_lx 900 for the game's full-range steering (else the 270 degree
-    // mode); thumb_rx the H-pattern shifter's forward gears in its high byte. wheel_report_ffb=0 hides
+    // A racing wheel on player 1 (src/input/wheel.cpp, SDL) answers as the Xbox 360 Wireless Racing Wheel: SubType 2;
+    // force feedback when the wheel has it, so the game drives it through the XInputdFF calls (imports_ff.cpp). The
+    // steering is the 360 wheel's 270 degrees (wheel.cpp scales the wheel's rotation to it). wheel_report_ffb=0 hides
     // the force feedback.
-    if (int topGear = 0; user < XUSER_MAX_COUNT && int(user) < WheelInput().Wheels() && WheelInput().Caps(int(user), topGear))
+    if (user == 0 && WheelRead().present)
     {
-        const bool ffb = WheelInput().HasForceFeedback(int(user)) && GetSettings().Extra("wheel_report_ffb") != "0";
+        const bool ffb = WheelHasForceFeedback() && GetSettings().Extra("wheel_report_ffb") != "0";
+        // What the game was told: the first answers and every change (the wheel is found on its own thread).
+        static std::atomic<uint32_t> calls{ 0 }, lastAnswer{ ~0u };
+        if (const uint32_t n = calls++; n < 5 || lastAnswer.exchange(ffb ? 3u : 2u) != (ffb ? 3u : 2u))
+            Log("xam: XamInputGetCapabilities(user 0) #%u: a wheel, force feedback %s", n, ffb ? "on" : "off");
         memset(GuestPtr(caps), 0, 0x14);
         *GuestPtr<uint8_t>(caps + 0) = 1; // XINPUT_DEVTYPE_GAMEPAD
         *GuestPtr<uint8_t>(caps + 1) = 2; // XINPUT_DEVSUBTYPE_WHEEL
@@ -831,8 +977,7 @@ static uint32_t InputCapabilities(uint32_t user, uint32_t caps)
         *GuestPtr<uint16_t>(caps + 4) = __builtin_bswap16(0xF3FF);
         *GuestPtr<uint8_t>(caps + 6) = 0xFF;
         *GuestPtr<uint8_t>(caps + 7) = 0xFF;
-        *GuestPtr<uint16_t>(caps + 8) = __builtin_bswap16(uint16_t(WheelInput().GetConfig().steering900 ? 900 : 0x7FFF));
-        *GuestPtr<uint16_t>(caps + 12) = __builtin_bswap16(uint16_t(topGear << 8));
+        *GuestPtr<uint16_t>(caps + 8) = __builtin_bswap16(uint16_t(0x7FFF));
         *GuestPtr<uint16_t>(caps + 16) = 0xFFFF;
         *GuestPtr<uint16_t>(caps + 18) = 0xFFFF;
         return X_ERROR_SUCCESS;
@@ -908,13 +1053,21 @@ GUEST_EXPORT(XamInputSetState)
         Return(ctx, X_ERROR_DEVICE_NOT_CONNECTED);
         return;
     }
-    // A racing wheel's rumble isn't played (no force feedback yet); a pad's goes to its XInput pad.
-    if (const int pad = XInputIndex(user); ctx.r5.u32 && pad >= 0 && int(user) >= WheelInput().Wheels() && !PadSlotKnownEmpty(pad))
+    // A pad's rumble goes to its XInput pad, or its SDL pad (a racing wheel's force feedback comes through the
+    // XInputdFF calls, imports_ff.cpp).
+    if (ctx.r5.u32)
     {
-        XINPUT_VIBRATION v{};
-        v.wLeftMotorSpeed = __builtin_bswap16(*GuestPtr<uint16_t>(ctx.r5.u32));
-        v.wRightMotorSpeed = __builtin_bswap16(*GuestPtr<uint16_t>(ctx.r5.u32 + 2));
-        XInputSetState(DWORD(pad), &v); // ignored when no pad is connected
+        const uint16_t low = __builtin_bswap16(*GuestPtr<uint16_t>(ctx.r5.u32)), high = __builtin_bswap16(*GuestPtr<uint16_t>(ctx.r5.u32 + 2));
+        XINPUT_STATE x{};
+        if (const int pad = XInputIndex(user); pad >= 0 && !PadSlotKnownEmpty(pad) && CachedXInputGetState(pad, &x) == ERROR_SUCCESS)
+        {
+            XINPUT_VIBRATION v{};
+            v.wLeftMotorSpeed = low;
+            v.wRightMotorSpeed = high;
+            XInputSetState(DWORD(pad), &v);
+        }
+        else if (const int sdl = int(user) - XInputPadsConnected(); user < XUSER_MAX_COUNT && sdl >= 0)
+            GamepadRumble(uint32_t(sdl), low, high);
     }
     Return(ctx, X_ERROR_SUCCESS);
 }

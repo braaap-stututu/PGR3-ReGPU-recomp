@@ -14,7 +14,7 @@
 //   +0xA0 velocity (world, m/s)                    +0xB0 angular velocity (world, rad/s)        +0xE0 mass (kg)
 //   +0x2340 speed (m/s)                            +0x2350 acceleration (world, m/s^2)
 //   +0x2588 idle rpm (900 on the tested car)       +0x2610 redline rpm (8000)  +0x2614 gear count  +0x2620... ratios
-//   +0x2674 throttle 0..1, +0x2678 brake 0..1, +0x267C steering -1 (left) .. 1 (right): the driver's (or AI's) input
+//   +0x2674 throttle 0..1, +0x2678 brake 0..1, +0x267C steering 1 (left) .. -1 (right; session 12: checked against the yaw rate): the driver's (or AI's) input
 //   +0x5B20 engine speed (rad/s)   +0x5B3E gear (byte, 1..6)   +0x5B40 the gear's overall ratio (with the final drive)
 //   wheels at +0x55C0 + i * 0x160 (0 front left, 1 front right, 2 rear left, 3 rear right):
 //     +0x08 steer angle (rad, front)   +0x0C slip angle?   +0x10 combined slip? (rises under braking)   +0x14 load (N)
@@ -171,6 +171,7 @@ void TelemetryCarBuilt(uint32_t car, uint32_t index, uint32_t type)
     }
 }
 void TelemetryGo(float gameTime) { g_goTime = gameTime; }
+uint32_t TelemetryPlayerCar() { return g_playerCar.load(std::memory_order_relaxed); }
 
 void TelemetryWorldFrame(float gameTime)
 {
@@ -276,7 +277,7 @@ void TelemetryWorldFrame(float gameTime)
     p.u8(0);                                  // clutch
     p.u8(0);                                  // handbrake
     p.u8(*GuestPtr<uint8_t>(car + 0x5B3E));   // gear
-    p.s8(int8_t(std::clamp(F(car + 0x267C), -1.0f, 1.0f) * 127.0f));
+    p.s8(int8_t(std::clamp(-F(car + 0x267C), -1.0f, 1.0f) * 127.0f)); // (the game's steering is positive to the left; Forza's to the right)
     p.s8(0), p.s8(0);                         // driving line, AI brake difference
     sendto(o.s, reinterpret_cast<const char*>(p.b), int(p.n), 0, reinterpret_cast<const sockaddr*>(&o.to), sizeof(o.to));
     static bool logged = false;
