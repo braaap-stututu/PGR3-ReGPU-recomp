@@ -1,21 +1,21 @@
 # Notice: racing wheel support
 
-The racing wheel logic in `src/input/wheel/` (which device is the wheel, the pedals, the shifter and the handbrake; the
-H-pattern shifter, clutch and analog handbrake; the 900 and 270 degree steering modes; the known-device tables) came to
-this port from our Forza Motorsport 3 ReGPU recomp, which ported it from the racing wheel driver of
-**Forza Horizon 1: ReImagined** (https://github.com/FH1-ReImagined/ForzaHorizon1-ReImagined), its ReXGlue SDK patch
-series `patches/rexglue-sdk/0074`, `0099`, `0101`, `0127`, `0128`, `0129`, `0131`, `0132`, `0133`, `0134` and `0135`.
-The force feedback (`src/input/wheel/wheel_ff.h`, `src/kernel/imports_ff.cpp`) comes from `0101`, `0129` and `0131`.
-Those files carry the BSD 3-Clause License, reproduced below. The DirectInput device layer (`wheel_system.cpp`) and the
-probe (`wheel_probe.cpp`) are new code of the FM4 ReGPU fork.
+The racing wheel code (`src/input/wheel.cpp`, `wheel.h`, `wheel_devices.h`, `wheel_effects.h`) came to this port from our
+Project Gotham Racing 4 ReGPU port's racing wheel work (github.com/braaap-stututu/PGR4-ReGPU, upstream
+github.com/zer0ducksgiven/PGR4-ReGPU, MIT), which takes its SDL wheel driver from Forza Motorsport 2 ReGPU
+(https://github.com/zer0ducksgiven/Forza-Motorsport-2-ReGPU, MIT). Two parts of it come from the racing wheel driver of
+**Forza Horizon 1: ReImagined** (https://github.com/FH1-ReImagined/ForzaHorizon1-ReImagined) and carry the BSD
+3-Clause License, reproduced below:
 
-The `fm2` force feedback playback (`wheel_ffb_mode = fm2` in `wheel_system.cpp`) follows Forza Motorsport 2 ReGPU's
-`src/input/wheel.cpp` (https://github.com/zer0ducksgiven/Forza-Motorsport-2-ReGPU, MIT): its easing, fades, strengths
-and no rumble.
+- the device tables in `src/input/wheel_devices.h` (which axis and button of a known Logitech or Thrustmaster wheel,
+  pedal set, shifter or handbrake is which), through Forza Motorsport 3 ReGPU's `src/input/wheel/wheel_logic.h`. Their
+  own sources: JacKeTUs/simracing-hwdb, Project Motor Racing's device maps (Apkallu-Industries/Pitwall),
+  gotzl/hid-fanatecff, mherbold/SimagicHPR, and Logitech's and PCGamingWiki's button tables;
+- the Xbox 360 wheel's force feedback as the game drives it (`src/input/wheel_effects.h`, `src/kernel/imports_ff.cpp`):
+  its ReXGlue SDK patches `0101`, `0129` and `0131`.
 
-The device tables in those files credit their own sources: JacKeTUs/simracing-hwdb, Project Motor Racing's device maps
-(Apkallu-Industries/Pitwall), gotzl/hid-fanatecff, mherbold/SimagicHPR, and Logitech's and PCGamingWiki's button
-tables.
+The force feedback from the handling (`src/physics/`), the driving inputs and steering hooks (`src/hooks/driver_inputs.cpp`,
+`steering_linear.cpp`, `steering_anim.cpp`) are this port's and the PGR4 port's own work (MIT).
 
 ```text
 BSD 3-Clause License

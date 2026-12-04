@@ -58,6 +58,8 @@ Each one's licence file ships in a release's `licenses/` folder (`tools/package.
   https://github.com/BtbN/FFmpeg-Builds.
 - `thirdparty/fidelityfx` (not in the repository): AMD FidelityFX SDK, MIT; its upscaler and loader DLLs ship
   unmodified.
+- `thirdparty/sdl3` (not in the repository): SDL 3 (racing wheels, gamepads, the launcher's Controls tab), Copyright (C)
+  1997-2026 Sam Lantinga, zlib licence (`licenses/SDL3-LICENSE.txt`); `SDL3.dll` ships unmodified.
 - `thirdparty/dxc` (not in the repository): Microsoft's DirectX Shader Compiler (`dxcompiler.dll`, `dxil.dll`),
   shipped unmodified under its licences (LLVM release licence, MIT, Microsoft's DXIL licence).
 - `thirdparty/aa` (compiled into ReGPU's shaders; pinned commits in `thirdparty/aa/SOURCES.txt`): SMAA, Copyright (C)
