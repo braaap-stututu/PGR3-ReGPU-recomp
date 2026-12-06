@@ -130,6 +130,7 @@ public sealed class Bridge
         fromPage.FfbPhysics = file.FfbPhysics;
         fromPage.SteerAnim = file.SteerAnim;
         fromPage.SteerLinear = file.SteerLinear;
+        fromPage.ShifterClutch = file.ShifterClutch;
         fromPage.CarRotation = file.CarRotation;
         fromPage.BikeRotation = file.BikeRotation;
         fromPage.Ffb = file.Ffb;

@@ -151,9 +151,10 @@ public sealed class GameSettings
     public int WheelSpring { get; set; } = 50;
     public bool WheelReverse { get; set; }
     public int WheelRotation { get; set; }
-    public bool FfbPhysics { get; set; }
+    public bool FfbPhysics { get; set; } = true; // ffb_model: from the handling (the default) or the game's own
     public bool SteerAnim { get; set; }
     public bool SteerLinear { get; set; }
+    public bool ShifterClutch { get; set; } // shifter_clutch: the H-shifter's gears go in only with the clutch pressed
     public static readonly string[] FfbKeys = ["align", "oversteer", "follow", "bike", "bumpstop", "scrub", "texture", "impact", "damping", "spring", "engine", "limiter", "shift", "rumble"];
     public int CarRotation { get; set; }
     public int BikeRotation { get; set; }
@@ -167,7 +168,7 @@ public sealed class GameSettings
         "triple", "triple_resolution", "triple_fullscreen", "triple_fov", "triple_mode", "triple_diag", "triple_dist", "triple_bezel_mm",
         "triple_gap_mm", "triple_angle_left", "triple_angle_right",
         "telemetry", "telemetry_target", "telemetry_format", "telemetry_hz",
-        "wheel_strength", "wheel_spring", "wheel_reverse", "wheel_rotation", "ffb_mode", "steer_anim", "steer_linear", "car_rotation",
+        "wheel_strength", "wheel_spring", "wheel_reverse", "wheel_rotation", "ffb_mode", "ffb_model", "steer_anim", "steer_linear", "shifter_clutch", "car_rotation",
         "bike_rotation", .. FfbKeys.Select(k => "ffb_" + k)];
 
     public static GameSettings Load()
@@ -237,9 +238,11 @@ public sealed class GameSettings
                 case "wheel_spring": s.WheelSpring = int.TryParse(v, out var wp) ? Math.Clamp(wp, 0, 100) : 50; break;
                 case "wheel_reverse": s.WheelReverse = v == "1"; break;
                 case "wheel_rotation": s.WheelRotation = int.TryParse(v, out var wr) ? Math.Clamp(wr, 0, 3600) : 0; break;
-                case "ffb_mode": s.FfbPhysics = v == "physics"; break;
+                // ffb_model; the older ffb_mode is dropped (every save wrote ffb_mode=game while that was the default).
+                case "ffb_model": s.FfbPhysics = v != "game"; break;
                 case "steer_anim": s.SteerAnim = v == "1"; break;
                 case "steer_linear": s.SteerLinear = v == "1"; break;
+                case "shifter_clutch": s.ShifterClutch = v == "1"; break;
                 case "car_rotation": s.CarRotation = int.TryParse(v, out var cr) ? Math.Clamp(cr, 0, 3600) : 0; break;
                 case "bike_rotation": s.BikeRotation = int.TryParse(v, out var br) ? Math.Clamp(br, 0, 3600) : 0; break;
                 case var key when key.StartsWith("ffb_") && s.Ffb.ContainsKey(key[4..]):
@@ -293,7 +296,7 @@ public sealed class GameSettings
         sb.Append($"telemetry_hz={(Options.TelemetryRates.Any(x => x.Value == TelemetryHz) ? TelemetryHz : 60)}\n");
         sb.Append($"game_folder={new string(GameFolder.Where(c => !char.IsControl(c)).ToArray()).Trim()}\n");
         sb.Append($"wheel_strength={Math.Clamp(WheelStrength, 0, 100)}\nwheel_spring={Math.Clamp(WheelSpring, 0, 100)}\nwheel_reverse={B(WheelReverse)}\nwheel_rotation={Math.Clamp(WheelRotation, 0, 3600)}\n");
-        sb.Append($"ffb_mode={(FfbPhysics ? "physics" : "game")}\nsteer_anim={B(SteerAnim)}\nsteer_linear={B(SteerLinear)}\ncar_rotation={Math.Clamp(CarRotation, 0, 3600)}\nbike_rotation={Math.Clamp(BikeRotation, 0, 3600)}\n");
+        sb.Append($"ffb_model={(FfbPhysics ? "physics" : "game")}\nsteer_anim={B(SteerAnim)}\nsteer_linear={B(SteerLinear)}\nshifter_clutch={B(ShifterClutch)}\ncar_rotation={Math.Clamp(CarRotation, 0, 3600)}\nbike_rotation={Math.Clamp(BikeRotation, 0, 3600)}\n");
         foreach (var k in FfbKeys) sb.Append($"ffb_{k}={Math.Clamp(Ffb.GetValueOrDefault(k, 100), 0, 200)}\n");
         foreach (var (k, v) in keep) sb.Append($"{k}={v}\n");
         Directory.CreateDirectory(Paths.User);

@@ -20,10 +20,12 @@
 //               towards a free-revving engine on the throttle (idle to the redline in kFreeRevUp, back in
 //               kFreeRevDown, bouncing off the redline), its momentum made to match. Idle and redline rpm are the
 //               car's (+0x2588, +0x2610).
-//   H-shifter   No gate in the game, which shifts sequentially: when the shifter moves to a gear, the gearbox step gets
-//               one press up or down (the control bytes, its latch cleared) each sub-step until the gearbox is in it
-//               (needs the game's manual gearbox), then the paddles are free again until the shifter moves. Neutral
-//               holds the clutch out, while the car is still in the gear the shifter chose.
+//   H-shifter   No gate in the game, which shifts sequentially: when the shifter moves to a gear (or the car is in
+//               neutral, as at a race's start, with the shifter in one), the gearbox step gets presses up or down (the
+//               control bytes, its latch cleared), one at a time, until the gearbox is in it (needs the game's manual
+//               gearbox), then the paddles are free again until the shifter moves. Neutral holds the clutch out, while
+//               the car is still in the gear the shifter chose. shifter_clutch=1: a gear goes in only with the clutch
+//               pressed; until then the car is in neutral. (The PGR4 port's G25 tester fixes, session 13.)
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -34,6 +36,7 @@
 #include "input/wheel.h"
 #include "kernel/imports.h"
 #include "log.h"
+#include "physics/ffb_settings.h"
 
 PPC_FUNC_IMPL(__imp__sub_821801F8);
 PPC_FUNC_IMPL(__imp__sub_82173EA0);
@@ -50,6 +53,7 @@ constexpr float kFreeRevUp = 0.6f, kFreeRevDown = 1.2f;  // s from idle to the r
 constexpr float kRpm = 0.10471976f;                      // rad/s per rpm
 
 std::atomic<int> g_shifterGear{ 0 }; // the shifter's last chosen gear: neutral declutches only while still in it
+std::atomic<bool> g_shifterWaiting{ false }; // a gear chosen that hasn't gone in yet (shifter_clutch): neutral
 float g_freeRev = 0, g_inertia = 0.36f;
 bool g_freeRevOn = false;
 
@@ -82,6 +86,8 @@ void LogOnce(const char* what)
 float ClutchShare(uint32_t car, const WheelInput& in)
 {
     float share = in.clutchBound ? in.clutch / 255.0f : 0.0f;
+    if (in.shifterBound && in.shifterGear != 0 && g_shifterWaiting.load(std::memory_order_relaxed))
+        share = 1.0f;
     if (in.shifterBound && in.shifterGear == 0)
         if (const int chosen = g_shifterGear.load(std::memory_order_relaxed); chosen && chosen == *GuestPtr<int8_t>(car + kGearbox + kGbGear))
             share = 1.0f;
@@ -89,34 +95,72 @@ float ClutchShare(uint32_t car, const WheelInput& in)
 }
 
 // The press that moves the gear towards the shifter's (1 up, -1 down, 0 none); current in the gearbox's terms (-1
-// reverse). Only after the shifter moves, until the gearbox gets there (or kShifterGiveUp passes).
+// reverse, 0 neutral). The shifter acts when it moves to a gear, and when the car is in neutral with the shifter in a
+// gear (a race starts in neutral, whatever the lever says), until the gearbox gets there (or kShifterGiveUp passes), so
+// the paddles work in between. One press at a time: the next only once the gear has changed (or kPressWait has
+// passed), so a press taken late doesn't add one too many (3rd to 1st ending in neutral). With shifter_clutch=1 and a
+// clutch bound, a gear only goes in with the clutch pressed past kClutchIn; until then the car is in neutral
+// (ClutchShare). Each move is logged (kLogMoves).
 int ShifterPress(int current)
 {
-    constexpr auto kShifterGiveUp = std::chrono::seconds(2);
+    using clock = std::chrono::steady_clock;
+    constexpr auto kShifterGiveUp = std::chrono::milliseconds(2000);
+    constexpr auto kPressWait = std::chrono::milliseconds(250);
+    constexpr float kClutchIn = 0.5f;
+    constexpr int kLogMoves = 200;
     static int8_t selected = 0;
-    static int target = 0;
-    static std::chrono::steady_clock::time_point since;
+    static int target = 0, pressedFrom = 100, logged = 0;
+    static bool engaged = true;
+    static clock::time_point since, pressedAt;
     const WheelInput in = WheelRead();
     if (!in.shifterBound)
         return 0;
+    const auto now = clock::now();
+    const bool needClutch = FfbSettingShifterClutch() && in.clutchBound;
+    const float clutch = in.clutch / 255.0f;
+    auto aim = [&](int gear, const char* why) {
+        target = gear;
+        since = now;
+        pressedFrom = 100;
+        engaged = !needClutch || clutch >= kClutchIn;
+        g_shifterGear.store(gear, std::memory_order_relaxed);
+        if (logged++ < kLogMoves)
+            Log("shifter: %s, gear %d -> %d%s", why, current, gear, engaged ? "" : " (waiting for the clutch)");
+    };
     if (in.shifterGear != selected)
     {
         selected = in.shifterGear;
-        target = selected; // neutral: nothing to do
-        since = std::chrono::steady_clock::now();
-        if (target)
-        {
-            LogOnce("shifter: to the selected gear");
-            g_shifterGear.store(target, std::memory_order_relaxed);
-        }
+        target = 0;
+        g_shifterWaiting.store(false, std::memory_order_relaxed);
+        if (selected)
+            aim(selected, "moved");
+        else if (logged++ < kLogMoves)
+            Log("shifter: neutral (in gear %d)", current);
     }
+    else if (!target && selected && current == 0 && now - since > kShifterGiveUp) // not again straight after giving up
+        aim(selected, "the car is in neutral");
     if (!target)
         return 0;
-    if (target == current || std::chrono::steady_clock::now() - since > kShifterGiveUp)
+    if (!engaged)
     {
+        g_shifterWaiting.store(true, std::memory_order_relaxed);
+        if (clutch < kClutchIn)
+            return 0;
+        engaged = true;
+        since = now;
+    }
+    g_shifterWaiting.store(false, std::memory_order_relaxed);
+    if (target == current || now - since > kShifterGiveUp)
+    {
+        if (target != current && logged++ < kLogMoves)
+            Log("shifter: gave up on gear %d (in %d)", target, current);
         target = 0;
         return 0;
     }
+    if (pressedFrom == current && now - pressedAt < kPressWait)
+        return 0;
+    pressedFrom = current;
+    pressedAt = now;
     return target > current ? 1 : -1;
 }
 } // namespace

@@ -1,4 +1,4 @@
-// Force feedback from the handling (ffb_mode=physics, PGR3_FFB=physics): the player's car read every physics step
+// Force feedback from the handling (ffb_model=physics, the default on wheels; PGR3_FFB=physics|game): the player's car read every physics step
 // (60 Hz, on the physics thread, after the game's car step sub_821796B8: hooks/physics_step.cpp) and turned into a
 // steering torque for input/wheel.cpp to play instead of the game's own effects. Ported from the PGR4 port's
 // physics/ffb_model.cpp (its layers, constants and easing), on PGR3's own car (session 12).
@@ -133,7 +133,7 @@ bool FfbPhysicsMode()
 {
     static const bool on = [] {
         const bool physics = FfbSettingPhysics();
-        Log("ffb: %s", physics ? "from the handling (ffb_mode=physics)" : "the game's own (ffb_mode=physics for the handling)");
+        Log("ffb: %s", physics ? "from the handling (ffb_model=physics, the default)" : "the game's own (ffb_model=game)");
         return physics;
     }();
     return on;
