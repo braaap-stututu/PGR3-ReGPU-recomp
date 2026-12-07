@@ -64,6 +64,10 @@ Put the files of your own Project Gotham Racing 3 disc (Europe, title 4D5307D1) 
 data folders next to it, extracted from your disc image. Or pick another folder in the launcher (Play tab, Folder...).
 No game files come with PGR3 ReGPU.
 "@
+# VR is in the package only when the build has OpenXR (thirdparty/openxr; CMake copies openxr_loader.dll beside pgr3.exe).
+$hasXr = Test-Path (Join-Path $rel "openxr_loader.dll")
+$vrText = if ($hasXr) { "VR (experimental) is on the VR tab:`nan OpenXR headset through a runtime with Vulkan support, such as Virtual Desktop's or SteamVR's." } else { "VR needs a build with OpenXR and is not in this package." }
+$xrLicence = if ($hasXr) { ", OpenXR loader" } else { "" }
 Set-Content -Encoding ascii "$pkg\README.txt" @"
 PGR3 ReGPU $Version (beta) - Project Gotham Racing 3 on Windows, as a native PC program
 =====================================================================================
@@ -89,10 +93,10 @@ Controls: an Xbox controller, or the keyboard as player 1 (Enter = A, Backspace 
 W/S throttle/brake, A/D steer). F4 or holding BACK + START opens the quit box.
 
 Beta: boot, menus, car purchase and races run with sound; the London race matches the console. Expect bugs. Triple
-screens and telemetry are on the launcher's tabs; VR needs a build with OpenXR and is not in this package.
+screens and telemetry are on the launcher's tabs; $vrText
 
 Licences: PGR3 ReGPU is MIT-licensed (LICENSE). Third-party parts: NOTICE.md, NOTICE-wheel.md and the licenses folder (FFmpeg LGPL, FidelityFX, DXC, ReGPU, ReXenon,
-meshoptimizer, SMAA, CMAA 2, Vulkan Memory Allocator, volk, SDL3).
+meshoptimizer, SMAA, CMAA 2, Vulkan Memory Allocator, volk, SDL3$xrLicence).
 "@
 Copy-Item (Join-Path $root "LICENSE"), (Join-Path $root "NOTICE.md"), (Join-Path $root "NOTICE-wheel.md") $pkg
 $licences = [ordered]@{
