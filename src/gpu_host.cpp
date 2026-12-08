@@ -549,10 +549,12 @@ void GpuStart()
     // How far the head may move from the seat in VR (session 39): vr_eye_limit = cm each way, 0 = no limit (default).
     if (const std::string limit = GetSettings().Extra("vr_eye_limit"); !limit.empty())
         DefaultEnv("PGR3_VR_EYE_LIMIT", limit.c_str());
-    // The HUD on its own panel in the headset (stereo): FM3's last pass draws the HUD onto a cleared surface first and
-    // then the tone-map composite under it by destination alpha (session 38 capture); this is that composite's pixel
-    // shader, so ReGPU takes the HUD from the surface before it and draws the composite opaque.
-    DefaultEnv("REGPU_VR_HUD_UNDER", "5b7efac9b0c87a00");
+    // The HUD on its own panel in the headset (stereo and head-tracked cockpit): PGR3 draws its HUD over the tone-map
+    // composite (pixel shader a7484f3b4c5ba1e1) before the front-buffer resolve, so ReGPU keeps the scene after that
+    // composite, lets the HUD draw onto a cleared surface (the panel) and puts the scene back for the resolve; the
+    // second eye skips the HUD (ReGPU-V REGPU_VR_HUD_OVER, session 12). (FM3's REGPU_VR_HUD_UNDER is for a HUD drawn
+    // first, under the composite: not PGR3's order.)
+    DefaultEnv("REGPU_VR_HUD_OVER", "a7484f3b4c5ba1e1");
     // Triple screen (session 39, ReGPU REGPU_TRIPLE; src/hooks/vr_camera.cpp TripleHandOff): settings.ini triple=1 (or
     // PGR3_TRIPLE=1); the resolution is the three screens together (e.g. 7680x1440); triple_fov (each screen's vertical
     // field of view, degrees; 0 = the camera's own where it fits), triple_angle (degrees between the screens' axes; 0 =

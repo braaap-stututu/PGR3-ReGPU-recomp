@@ -354,6 +354,24 @@ and whether VR and true triple screen can work as in FM3; then "keep working on 
   it shows in both eyes at screen depth). PGR3's in-car camera hardly moves against the car (yaw/pitch/roll within
   ~1 deg, sd ~0.1, measured over 30 s of AI race), so there is no shake or lean to switch off. vr=stereo also sets
   REGPU_TRIPLE_SHARE_PASSES (the second eye replays from the scene; untested without a headset).
+  **Session 12 (fake-headset stereo, parked by the user):** frozen grid with `PGR3_VR=stereo PGR3_VR_FAKE="0 0 0 0 0 0"
+  PGR3_VR_ANY_CAMERA=1 REGPU_VR_IPD=64`, then live `switch REGPU_VR_STEREO_TEST 1` and `REGPU_VR_SHOW_LEFT 0/1`
+  (out/shots/vrs-mono/left/right/first-only.png; VDXR active, no headset). Both eyes draw the full scene (593 KB of
+  records replayed, clip offset 0.0130; 511/600 frames stereo). Block-matched disparity L vs R (px, 1280x720, chase
+  view): far gantry/trees 0, lead car +4, road lines +7..+10, mono halfway between: the sign and depth falloff look
+  right. In-car (camera 3 on the grid: LB twice): the steering wheel ~25 px apart between the eyes, far gantry 0.
+  Lighting: far patches agree within ~1.5/255 between left, right and mono (the bigger whole-frame difference in-car
+  is what each eye sees, not shading). Cost (uncapped, 1280x720, in-car, live REGPU_VR_STEREO_TEST A/B 3 rounds):
+  300.1 -> 188.4 fps (-37%), GPU 2.75 -> 4.54 ms.
+  **HUD panel for PGR3 (new, ReGPU-V renderer.cpp VrHudOver, `REGPU_VR_HUD_OVER`; port sets it to a7484f3b4c5ba1e1,
+  the tone-map composite, replacing FM3's REGPU_VR_HUD_UNDER hash):** PGR3 draws its HUD over the composite, so on a
+  stereo / head-tracked frame's first pass the scene after the composite is kept, the surface cleared to transparent,
+  the HUD draws onto it (that is the headset's HUD panel, StereoCaptureHud) and the scene goes back for the resolve; the
+  second eye skips the HUD's draws. The HUD's draws blend 0x07060706 (src-alpha / 1-src-alpha in alpha too): their
+  alpha source becomes one there, so the panel's alpha is coverage. Checked: both eyes without the HUD
+  (out/shots/hud-left.png), the panel on black (`REGPU_VR_NO_SECOND_EYE=1 REGPU_VR_SHOW_HUD=1`, hud2-panel.png), cockpit
+  mono the same (cockpit-tiles.png). `REGPU_VR_HUD_IN_VIEW=1` puts it back in the view; `REGPU_TRACE_HUD=1` logs the
+  draws between composite and resolve. The desktop window has no HUD in VR (as FM3). Not checked: in a real headset.
 - **ReGPU changes are uncommitted:** ReGPU-V (thirdparty/ReGPU-vk, branch pgr3vk): gpu.cpp (ZPD end, share passes,
   REGPU_TRACE_TRIPLE), hlsl.cpp (triple depth), renderer.cpp (HUD over). D3D12: patches 103-106 in tools/setup.ps1 and
   patches/README.md (`regpu-zpd-a-counters-end`, `regpu-triple-depth-keep`, `regpu-hud-over`,
