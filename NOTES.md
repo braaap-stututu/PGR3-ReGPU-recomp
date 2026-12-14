@@ -2,7 +2,7 @@
 
 ## Start here (session 13)
 
-**GitHub issues 3, 4, 5, 6, 8, 10 (2026-12-14): released in v0.5.3-beta; no replies posted on the issues.** (7 and 9,
+**GitHub issues 3, 4, 5, 6, 8, 10 (2026-12-14): released in v0.5.3-beta; replies posted, 3 and 10 closed, 4, 5, 6 and 8 wait for their reporters.** (7 and 9,
 RecompLauncher support: the user said to leave them.) The ReGPU-vk part (colour targets, brightness, monitor) is on the fork's
 pgr3vk; patches/regpu-vk/pgr3vk.patch (setup's fallback) is not refreshed.
 - **6, bloom in Las Vegas at night: ReGPU-vk had no multiple colour targets.** PGR3's bloom pass (ps 6088543bc85237f0, colour
