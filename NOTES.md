@@ -1,5 +1,46 @@
 # PGR3 ReGPU: notes
 
+## Start here (session 13)
+
+**GitHub issues 3, 4, 5, 6, 8, 10 (2026-12-14): released in v0.5.3-beta; no replies posted on the issues.** (7 and 9,
+RecompLauncher support: the user said to leave them.) The ReGPU-vk part (colour targets, brightness, monitor) is on the fork's
+pgr3vk; patches/regpu-vk/pgr3vk.patch (setup's fallback) is not refreshed.
+- **6, bloom in Las Vegas at night: ReGPU-vk had no multiple colour targets.** PGR3's bloom pass (ps 6088543bc85237f0, colour
+  mask FF) writes the bloom (over 0.34) to target 0 and the star flares' source (over 1.04) to target 1; target 1 was dropped
+  and "resolve target 1" (RB_COPY_CONTROL = 1) copied target 0, so the flares (def7b5ea passes, t3/t4 of the composite
+  a7484f3b) were made from the bloom: lit walls, signs, trees and cars glowed. Now each further target is drawn with a second
+  draw (shader variant with oC<n>, its own surface, COLOR<n>_INFO and BLENDCONTROL<n>) and Resolve reads the target asked
+  for: `t_colorTarget`, `DrawOtherTargets` in renderer.cpp; `REGPU_NO_MRT=1` (live) = before. Same frozen frame at the hotel
+  corner: mean 87.5 -> 63.2, white pixels 3.7% -> 0.45%; no validation messages (=2). Day races don't make flares: London
+  unchanged (70.8 / 70.7, -0.2% fps, noise); the cost at night isn't measured. Compared with console footage of the same
+  track (YouTube 5eA5CTQjYTc, 15:54-17:06): the FINISH boards at GO are 102,103,93 there, our exposure without bloom
+  102,100,89. Day flares off, so this is a night-only bug. **The D3D12 build has it too, most likely** (same code base; not checked).
+  - At night the adaptation sits on the game's clamp (0.1), so the half-float fix below changes nothing there.
+  - The car turning see-through when parked or reversing in Playtime is the game's own ghosting (session 10).
+  - Route (the user allowed it for this): START, A, A, DOWN, A x3, DOWN, A, A, RIGHT (night), START, START from the legal
+    screen on; `PGR3_AI_PLAYER=1` drives the lap (~55 s, Big Apple Loop).
+- **6, also: the exposure depended on the frame rate.** Eye adaptation (ps 225176583de4fb21) steps a 1x1 k_16_16_FLOAT by
+  1 - 2^(-rate x dt) of the difference; at high fps the steps are lost in half-float rounding and the exposure settles too
+  high. Live London race, 20-30 s after the freeze is released, 720p: mean 69.8 at 30 fps, 71.0 at 60, 77.4 at 330 (white
+  pixels 4.5% / 4.9% / 6.8%). `RewriteShader` in gpu_host.cpp keeps the remainder in the image's unused z/w: 330 fps is now
+  70.2 (4.6%), `PGR3_ADAPT_HALF=1` (start-time) brings 77.6 back. The D3D12 build isn't built. Earlier brightness comparisons with console clips (below) were made uncapped: they include this.
+- **10, seed: src/pipeline_seed.h was FM3's** (all 3,647 lines; "seed coverage: 100% not in the seed", 0 of 92 variants
+  rebuilt). Now PGR3's: out/user, out/user-route and the reporter's two manifests, 1,217 pipelines and 102 variants, made by
+  the new `tools/pipeline_seed.py` (checks every field; adds to the seed by default, `--base ""` starts empty). Empty cache,
+  grid: 102 of 102 variants rebuilt, 527 pipelines built in 5.4 s at boot, 0% of the 272 drawn not in the seed (54 built
+  while drawing: their shaders are made by the game at load).
+- **8, controllers:** the keyboard, wheel and profile are player 1 = XInput slot 0; a pad in another slot only worked on the
+  "press a button" screens. The first pad used becomes player 1 (`ClaimPlayerOne`, imports_xam.cpp; `PGR3_FIXED_PAD_SLOTS=1`
+  live = before). The cause is from the code, **not tested with a pad**. Launcher Controls: "Controller: Xbox connected". The
+  Ruf RGT exhaust fault in the same report is open.
+- **4, Geometry Wars:** gw.xex isn't recompiled; XamLoaderLaunchTitle exited. hooks/geometry_wars.cpp replaces the Lua
+  function sub_823750B8 with a message (`ShowNotice`, quit_prompt.cpp). The box is checked (shown, closed with A); **the
+  garage's own path isn't**: does the UI carry on after it?
+- **5, display:** settings.ini `monitor=<n>` (\\.\DISPLAY<n>) -> `REGPU_MONITOR`; the launcher's Display list shows with
+  two or more displays. Checked: 1, and 7 (missing: the main one). **Not tested with a second display.**
+- **3, brightness:** `brightness=<50-200>` -> `REGPU_BRIGHTNESS` (live): shown value ^ (100/percent) after the display ramp.
+  Grid mean 88.5 at 100, 113.3 at 150, 71.1 at 70. No messages with REGPU_VK_VALIDATION=2 on the grid at 130.
+
 ## Start here (session 12)
 
 **State (2026-12-04, Windows PC with the user's SIMAGIC Alpha EVO Pro):** main has session 12 merged: the cockpit/upscaler
@@ -178,7 +219,7 @@ main fast-forwarded 0de5c6c -> 0f72dc6 (the Deck's sessions 6-10), then the user
   - dynamic buffers hashed outside the lock (8033301; `REGPU_DYNAMIC_HASH_LOCKED=1` = old).
   Deck bench (tools/deck/bench.sh, 1280x800 uncapped, 120 s, 3 interleaved pairs): 83.6 -> 84.2 fps, frames over
   16.7 ms 435 -> 386, 1% low 45.5 -> 45.9. Kept. (The piece workers are ~1% busy on the Deck: little to win there.)
-  Not ported: Copy128 (FX-only), async frame end (no gain in PGR4), PGR4's pipeline seed (PGR3 has its own).
+  Not ported: Copy128 (FX-only), async frame end (no gain in PGR4), PGR4's pipeline seed (PGR3's was FM3's until session 13).
 - **Thread pinning (PGR4 de4c40e) as opt-in `PGR3_PIN=auto|m:..,c:..,*:..`** (src/kernel/thread.cpp): worse on the
   Deck (2 x 200 s: 80.2 -> 78.9 fps, 1% low 43.8 -> 40.4): 4 cores and PGR3's draw thread. Stays off.
 - **Worst frames = VMA growing by a 256 MB block** (~30 ms vkAllocateMemory in the frame: VRAM +256 MB exactly at
@@ -721,6 +762,8 @@ from the disc XEX. (Checked in session 2 after the user suggested it.)
 - `imports_raw.py`: first draft of the import lister; the working version is a one-off whose output is `out/imports.txt` (to redo properly in Phase 3).
 
 ## Session log
+
+- **Session 13 (2026-12-14):** GitHub issues 3, 4, 5, 6, 8 and 10 (see "Start here (session 13)").
 
 ### Session 1 (2026-11-19)
 - Researched the FM3 and PGR4 ports and wrote PLAN.md.

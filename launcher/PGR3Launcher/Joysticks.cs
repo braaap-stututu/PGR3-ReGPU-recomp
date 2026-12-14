@@ -44,6 +44,17 @@ public static class Joysticks
     [DllImport(Lib)] static extern byte SDL_GetJoystickHat(IntPtr j, int hat);
     [DllImport(Lib)] static extern void SDL_UpdateJoysticks();
 
+    [DllImport("xinput1_4.dll")] static extern uint XInputGetState(uint slot, byte[] state);
+
+    /// <summary>How many Xbox (XInput) controllers are connected: the game reads those itself, so they aren't in List().</summary>
+    public static int XboxPads()
+    {
+        var n = 0;
+        try { for (uint slot = 0; slot < 4; slot++) if (XInputGetState(slot, new byte[16]) == 0) n++; }
+        catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException) { }
+        return n;
+    }
+
     public sealed class Device
     {
         internal IntPtr Handle;

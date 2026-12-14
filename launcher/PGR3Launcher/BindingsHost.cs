@@ -40,7 +40,7 @@ public sealed class BindingsHost
     // Live input; the device list is checked again every couple of seconds (plugged in or out).
     void Push()
     {
-        if (_rescan++ % 60 == 0) Post(new { @event = "devices", data = Devices() });
+        if (_rescan++ % 60 == 0) Post(new { @event = "devices", data = Devices(), xbox = Joysticks.XboxPads() });
         Post(new { @event = "state", data = Joysticks.Read() });
     }
 
@@ -70,7 +70,7 @@ public sealed class BindingsHost
     static object Init()
     {
         var (map, names) = WheelBindings.Load();
-        return new { devices = Devices(), bindings = map, names, running = Game.Running, ffb = Force(GameSettings.Load()) };
+        return new { devices = Devices(), xbox = Joysticks.XboxPads(), bindings = map, names, running = Game.Running, ffb = Force(GameSettings.Load()) };
     }
 
     static object Force(GameSettings s) => new { s.WheelStrength, s.WheelSpring, s.WheelRotation, s.WheelReverse, s.FfbPhysics, s.SteerAnim, s.SteerLinear, s.ShifterClutch, s.CarRotation, s.BikeRotation, s.Ffb };

@@ -177,6 +177,13 @@ function render() {
   const gpus = [{ value: "", name: "Automatic (Windows' choice)" }, ...o.gpus]
   if (set.gpu && !gpus.some((g) => g.value === set.gpu)) gpus.push({ value: set.gpu, name: set.gpu + " (not found)" })
   fill($("gpu"), gpus, set.gpu || "")
+  const monitors = [{ value: 0, name: "Main display" }, ...o.monitors]
+  if (set.monitor && !monitors.some((m) => m.value === set.monitor)) monitors.push({ value: set.monitor, name: `${set.monitor}: not connected` })
+  fill($("monitor"), monitors, set.monitor || 0)
+  $("monitorField").hidden = o.monitors.length < 2 && !set.monitor
+  $("brightness").value = set.brightness
+  $("brightness-v").textContent = set.brightness + "%"
+  for (const id of ["monitorField", "brightnessField"]) $(id).classList.toggle("off", set.renderer === "d3d12")
   fill($("resolution"), o.resolutions.map((r) => ({ value: r, name: r.replace("x", " × ") })), set.resolution)
   fill($("aspect"), o.aspects, set.aspect)
   const custom = customFps || !o.fps.includes(set.maxFps)
@@ -243,6 +250,7 @@ function render() {
   const line = (label, value) => { const d = el("div"); d.append(label + ": "); d.append(el("b", "", value)); $("summary").append(d) }
   line("Profile", set.profile || "Player")
   line("Display", `${set.resolution.replace("x", " × ")}, ${set.fullscreen ? "fullscreen" : "windowed"}${aspect && set.aspect !== "auto" ? ", " + aspect.name : ""}`)
+  if (set.brightness !== 100) line("Brightness", set.brightness + "%")
   line("Renderer", s.checks.exeFromEnv ? "PGR3_EXE" : set.renderer === "d3d12" ? "Direct3D 12" : "Vulkan")
   if (set.gpu) line("Graphics card", set.gpu)
   line("Frame rate", `${set.maxFps} fps cap, VSync ${set.vsync ? "on" : "off"}`)
@@ -367,6 +375,9 @@ $("customFps").onchange = (e) => {
 $("msaa").onchange = (e) => change({ msaa: +e.target.value })
 $("aa").onchange = (e) => change({ aa: e.target.value })
 $("ssaa").onchange = (e) => change({ ssaa: e.target.value })
+$("monitor").onchange = (e) => change({ monitor: +e.target.value })
+$("brightness").oninput = (e) => { $("brightness-v").textContent = e.target.value + "%" }
+$("brightness").onchange = (e) => change({ brightness: +e.target.value })
 $("gpu").onchange = (e) => change({ gpu: e.target.value })
 for (const b of $("renderer").children) b.onclick = () => { if (!b.disabled) change({ renderer: b.dataset.renderer }) }
 $("perfPreset").oninput = (e) => { const p = PRESETS[+e.target.value]; $("perfPreset-v").textContent = p.name; showPresetNote(p) }

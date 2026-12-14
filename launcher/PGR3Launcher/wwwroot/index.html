@@ -127,6 +127,10 @@
         <span>Graphics card</span>
         <select id="gpu"></select>
       </label>
+      <label class="field" id="monitorField" data-tip="The display the game opens on, windowed or fullscreen. If it isn't connected, the main one. Vulkan only. Applies at the next start.">
+        <span>Display</span>
+        <select id="monitor"></select>
+      </label>
       <label class="field" data-tip="The size the game renders at. PGR3's races draw a 1024x600 picture on the console; here they are drawn at this resolution.">
         <span>Resolution</span>
         <select id="resolution"></select>
@@ -139,9 +143,13 @@
         <span>Display mode</span>
         <div class="segmented" id="display">
           <button data-full="0" data-tip="A normal window you can move and resize.">Windowed</button>
-          <button data-full="1" data-tip="Fills the main display without changing its mode.">Fullscreen</button>
+          <button data-full="1" data-tip="Fills the display without changing its mode.">Fullscreen</button>
         </div>
       </div>
+      <label class="field" id="brightnessField" data-tip="Lifts or lowers the picture's mid tones; black and white stay as they are. 100% is the game's own picture. Vulkan only. Applies at the next start.">
+        <span>Brightness <b id="brightness-v"></b></span>
+        <input type="range" id="brightness" min="50" max="200" step="5">
+      </label>
     </section>
 
     <section class="panel">

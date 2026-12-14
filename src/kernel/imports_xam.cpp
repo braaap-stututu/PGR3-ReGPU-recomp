@@ -639,10 +639,22 @@ void AddKeyboard(PadState& s)
         s.ry = d ? -32767 : 32767;
 }
 
-// The host XInput pad of a guest user (-1: none). A racing wheel adds to player 1's (src/input/wheel.cpp, SDL).
-int XInputIndex(uint32_t user)
+// Player 1's controller: its place among the connected ones (the XInput slots, then SDL's pads). The keyboard, the
+// wheel and the profile are player 1's, so a pad Windows put in another slot (a virtual pad or a sleeping one holds
+// slot 0) worked on the "press any button" screens only (GitHub issue 8). The first pad used becomes player 1's and
+// changes places with the one there (ClaimPlayerOne).
+std::atomic<uint32_t> g_playerOnePad{ 0 };
+
+uint32_t PadPlace(uint32_t user)
 {
-    return user < XUSER_MAX_COUNT ? int(user) : -1;
+    const uint32_t one = g_playerOnePad.load(std::memory_order_relaxed);
+    return user == 0 ? one : user == one ? 0 : user;
+}
+
+// The host XInput pad at a controller's place (-1: none). A racing wheel adds to player 1's (src/input/wheel.cpp, SDL).
+int XInputIndex(uint32_t place)
+{
+    return place < XUSER_MAX_COUNT ? int(place) : -1;
 }
 
 // XInputGetState for a slot with no pad enumerates the devices every call (CM_Get_Device_Interface_List: ~2% of the
@@ -674,16 +686,12 @@ int XInputPadsConnected()
     return n;
 }
 
-// Returns false if nothing is connected for this user. gameRead: the game reads the state (not its
-// capabilities or vibration), which moves a wheel's H-pattern gear request on.
-bool ReadPad(uint32_t user, PadState& s, bool gameRead = true)
+// The controller at a place, as it is (false: none).
+bool ReadPlace(uint32_t place, PadState& s)
 {
-    (void)gameRead;
-    bool connected = false;
     XINPUT_STATE x{};
-    if (const int pad = XInputIndex(user); pad >= 0 && CachedXInputGetState(pad, &x) == ERROR_SUCCESS)
+    if (const int pad = XInputIndex(place); pad >= 0 && CachedXInputGetState(pad, &x) == ERROR_SUCCESS)
     {
-        connected = true;
         s.buttons = x.Gamepad.wButtons; // same bit layout as the 360
         s.leftTrigger = x.Gamepad.bLeftTrigger;
         s.rightTrigger = x.Gamepad.bRightTrigger;
@@ -691,18 +699,62 @@ bool ReadPad(uint32_t user, PadState& s, bool gameRead = true)
         s.ly = x.Gamepad.sThumbLY;
         s.rx = x.Gamepad.sThumbRX;
         s.ry = x.Gamepad.sThumbRY;
+        return true;
     }
-    else if (const int sdl = int(user) - XInputPadsConnected(); user < XUSER_MAX_COUNT && sdl >= 0)
-    {
+    if (const int sdl = int(place) - XInputPadsConnected(); place < XUSER_MAX_COUNT && sdl >= 0)
         if (const GamepadInput g = GamepadRead(uint32_t(sdl)); g.present)
         {
-            connected = true;
             s.buttons = g.buttons;
             s.leftTrigger = g.leftTrigger;
             s.rightTrigger = g.rightTrigger;
             s.lx = g.lx, s.ly = g.ly, s.rx = g.rx, s.ry = g.ry;
+            return true;
+        }
+    return false;
+}
+
+// Until player 1's controller has been used (a button pressed), and again once it is unplugged, the first one a button
+// is pressed on becomes player 1's. A second player's pad keeps its own place after that.
+// PGR3_FIXED_PAD_SLOTS=1 (live): XInput slot 0 is always player 1, as before.
+void ClaimPlayerOne()
+{
+    static LiveSwitch fixed("PGR3_FIXED_PAD_SLOTS");
+    static std::mutex mutex;
+    static bool used = false;
+    std::lock_guard lock(mutex);
+    if (fixed)
+    {
+        g_playerOnePad = 0;
+        used = false;
+        return;
+    }
+    const uint32_t one = g_playerOnePad.load();
+    PadState s{};
+    if (ReadPlace(one, s))
+    {
+        if (used || s.buttons)
+        {
+            used = true;
+            return;
         }
     }
+    for (uint32_t place = 0; place < XUSER_MAX_COUNT; place++)
+        if (PadState p{}; place != one && ReadPlace(place, p) && p.buttons)
+        {
+            g_playerOnePad = place;
+            used = true;
+            Log("input: the controller in place %u is player 1's (%d XInput pads connected)", place, XInputPadsConnected());
+            return;
+        }
+}
+
+// Returns false if nothing is connected for this user. gameRead: the game reads the state (not its
+// capabilities or vibration), which moves a wheel's H-pattern gear request on.
+bool ReadPad(uint32_t user, PadState& s, bool gameRead = true)
+{
+    if (gameRead)
+        ClaimPlayerOne();
+    bool connected = ReadPlace(PadPlace(user), s);
     if (connected)
         RemapPad(s); // the Controls tab's pad bindings (wheel_bindings.ini)
     if (user == 0)
@@ -1059,14 +1111,15 @@ GUEST_EXPORT(XamInputSetState)
     {
         const uint16_t low = __builtin_bswap16(*GuestPtr<uint16_t>(ctx.r5.u32)), high = __builtin_bswap16(*GuestPtr<uint16_t>(ctx.r5.u32 + 2));
         XINPUT_STATE x{};
-        if (const int pad = XInputIndex(user); pad >= 0 && !PadSlotKnownEmpty(pad) && CachedXInputGetState(pad, &x) == ERROR_SUCCESS)
+        const uint32_t place = PadPlace(user);
+        if (const int pad = XInputIndex(place); pad >= 0 && !PadSlotKnownEmpty(pad) && CachedXInputGetState(pad, &x) == ERROR_SUCCESS)
         {
             XINPUT_VIBRATION v{};
             v.wLeftMotorSpeed = low;
             v.wRightMotorSpeed = high;
             XInputSetState(DWORD(pad), &v);
         }
-        else if (const int sdl = int(user) - XInputPadsConnected(); user < XUSER_MAX_COUNT && sdl >= 0)
+        else if (const int sdl = int(place) - XInputPadsConnected(); place < XUSER_MAX_COUNT && sdl >= 0)
             GamepadRumble(uint32_t(sdl), low, high);
     }
     Return(ctx, X_ERROR_SUCCESS);

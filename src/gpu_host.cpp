@@ -255,6 +255,42 @@ void ApplyPerfPreset(regpu::Config& c)
 }
 } // namespace
 
+// The auto-exposure's eye adaptation (pixel shader 225176583de4fb21): once a frame, a 1x1 k_16_16_FLOAT image moves towards
+// the scene's luminance by a share of the difference, 1 - 2^(-rate x frame time). Half floats keep 11 bits, so at high frame
+// rates the steps fall below what they can hold and the conversion drops them: the exposure settled too high (GitHub issue
+// 6: the bloom). The same race at 330 fps was 10% brighter than at 30 (mean 77.4 vs 69.8 of 255, pixels at white 6.8% vs
+// 4.5%). The remainder of each conversion is now kept in the image's two unused channels (ReGPU holds the image in four
+// half floats) and added back the next frame. What the other passes read is the value's own half float, as before.
+// PGR3_ADAPT_HALF=1 (start-time; the shader cache keeps both): as the game has it.
+static uint32_t RewriteShader(uint64_t hash, std::string& hlsl, bool pixel)
+{
+    static const bool off = getenv("PGR3_ADAPT_HALF") != nullptr;
+    if (!pixel || hash != 0x225176583de4fb21ull || off)
+        return 0;
+    const std::string fetch = "r1.x = t.x; r1.y = t.y; }"; // (slot 0: the value so far; slot 1, the target, goes to r0)
+    const std::string out = "oC0.zw = float4(1, 1, 1, 1).zw; }";
+    const size_t f = hlsl.find(fetch), o = hlsl.find(out);
+    if (f == std::string::npos || o == std::string::npos || o < f)
+    {
+        Log("exposure: the adaptation shader isn't as expected, left as it is");
+        return 0;
+    }
+    hlsl.insert(o + out.size(), "\n    { const float2 kept = f16tof32(f32tof16(oC0.xy)); oC0.zw = oC0.xy - kept; oC0.xy = kept; }");
+    // (An image the pass didn't write has something else there, ones usually: no remainder is that large.)
+    hlsl.insert(f + fetch.size(),
+        "\n    { const float2 rest = gtex[asuint(tbias[0].y)].Load(int3(0, 0, 0)).zw; if (all(abs(rest) <= abs(r1.xy) * 0.002)) r1.xy += rest; }");
+    return 1; // (a tag: without one the shader goes straight from the microcode to SPIR-V, without this)
+}
+
+// The current mode of the display the game opens on (settings.ini monitor=<n>, else the main one).
+static bool CurrentDisplayMode(DEVMODEW& mode)
+{
+    if (const char* n = getenv("REGPU_MONITOR"); n && atoi(n) > 0)
+        if (EnumDisplaySettingsW((L"\\\\.\\DISPLAY" + std::to_wstring(atoi(n))).c_str(), ENUM_CURRENT_SETTINGS, &mode))
+            return true;
+    return EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &mode) != 0;
+}
+
 void GpuStart()
 {
     regpu::Config& config = regpu::GetConfig();
@@ -298,6 +334,7 @@ void GpuStart()
     host.staticShadersSaved = [] { return StaticShadersSaved(); };
     host.pipelineSeed = [] { return kPipelineSeed; };
     // The first-boot shader compile screen (session 39): a rev counter climbing to the limiter (src/boot_screen.cpp).
+    host.rewriteShader = RewriteShader;
     host.bootScreen = BootScreen;
     host.onSwap = [](uint64_t) { GridTestSwap(); }; // (the benchmark's frame times; a flag check otherwise)
     BootScreenTest();
@@ -613,6 +650,13 @@ void GpuStart()
     // ReGPU renders on (REGPU_ADAPTER, read when its device is made). Empty = Windows' default.
     if (const std::string gpu = GetSettings().Extra("gpu"); !gpu.empty())
         DefaultEnv("REGPU_ADAPTER", gpu.c_str());
+    // settings.ini monitor=<n> (launcher "Display", GitHub issue 5): the display the window opens on, by its Windows number
+    // (\\.\DISPLAY<n>; 0 or missing: the main one). brightness=<percent> (issue 3): 100 = the game's own picture.
+    // Vulkan ReGPU only.
+    if (const std::string monitor = GetSettings().Extra("monitor"); atoi(monitor.c_str()) > 0)
+        DefaultEnv("REGPU_MONITOR", monitor.c_str());
+    if (const std::string brightness = GetSettings().Extra("brightness"); !brightness.empty())
+        DefaultEnv("REGPU_BRIGHTNESS", brightness.c_str());
     Log("gpu: draw workers on by default (occlusion queries counted on the command processor)");
 
     // Q18, the road surface: the road shader samples a 512x512 detail image the game composes at run time
@@ -731,7 +775,7 @@ void GpuStart()
         uint32_t cap = s.maxFps;
         DEVMODEW mode{};
         mode.dmSize = sizeof(mode);
-        if (s.vsync && EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &mode) && mode.dmDisplayFrequency > 1)
+        if (s.vsync && CurrentDisplayMode(mode) && mode.dmDisplayFrequency > 1)
             cap = std::min<uint32_t>(cap, mode.dmDisplayFrequency);
         cap = std::clamp<uint32_t>(cap, 30, 360);
         const char* div = getenv("PGR3_VBLANK_DIVIDER");

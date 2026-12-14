@@ -95,7 +95,7 @@ let listen = null       // { key, add, baseline, until }
 if (host) host.addEventListener("message", (e) => {
   const m = e.data
   if (m.event === "state") return onState(m.data)
-  if (m.event === "devices") return onDevices(m.data)
+  if (m.event === "devices") return onDevices(m.data, m.xbox)
   const p = pending.get(m.id)
   if (!p) return
   pending.delete(m.id)
@@ -165,14 +165,16 @@ function deviceName(guid) {
   return d ? d.name : names[guid] || "Unplugged device"
 }
 
-function onDevices(list) {
-  const before = devices.map((d) => d.guid).join()
+function onDevices(list, xbox = 0) {
+  const before = devices.map((d) => d.guid).join() + PAD.name
+  // How many Xbox controllers Windows reports, in the Controller entry's name, so a connected one can be seen here.
+  PAD.name = xbox > 1 ? `Controller: ${xbox} Xbox connected` : xbox ? "Controller: Xbox connected" : "Controller"
   // Xbox (XInput) pads are the Controller entry (the game reads them itself); SDL's view of them would double up.
   // By name: wheels such as Thrustmaster's report themselves to SDL as gamepads.
   devices = [...list.filter((d) => !/xbox|x-box|xinput/i.test(d.name)), PAD, KEYBOARD]
   for (const d of devices) if (!isPseudo(d.guid)) names[d.guid] = d.name
   $("nodev").hidden = true
-  if (before === devices.map((d) => d.guid).join()) return
+  if (before === devices.map((d) => d.guid).join() + PAD.name) return
   if (!devices.some((d) => d.guid === shown)) {
     const wheel = devices.find((d) => d.kind === "wheel") || devices[0]
     shown = wheel ? wheel.guid : null
@@ -571,7 +573,7 @@ $("carRotation").onchange = (e) => setForce({ carRotation: +e.target.value }, tr
     bindings = r.bindings || {}
     names = r.names || {}
     $("running").hidden = !r.running
-    onDevices(r.devices || [])
+    onDevices(r.devices || [], r.xbox)
     drawRows()
   } catch (e) { toast(e.message) }
 })()

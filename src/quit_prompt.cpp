@@ -20,6 +20,7 @@
 #include <cstdlib>
 #include <cwchar>
 #include <mutex>
+#include <string>
 #include <thread>
 
 #include "live_switch.h"
@@ -36,6 +37,8 @@ enum class Box : int { Closed, Open, Quitting };
 std::mutex g_mutex;                  // the box's changes
 std::atomic<Box> g_box{ Box::Closed };
 uint64_t g_changedAt = 0;            // (g_mutex) when it opened, then when Quit was chosen
+std::atomic<bool> g_notice{ false }; // the box is a message with OK (ShowNotice), not the quit question
+std::wstring g_noticeTitle, g_noticeText; // (g_mutex)
 std::atomic<uint32_t> g_closes{ 0 }; // times it went back to the game: ReadPad hides the buttons held at each
 
 bool Enabled()
@@ -50,6 +53,7 @@ void Open(const char* how)
     if (g_box != Box::Closed)
         return;
     g_changedAt = GetTickCount64();
+    g_notice = false;
     g_box = Box::Open;
     Log("quit: box opened (%s)", how);
 }
@@ -57,7 +61,7 @@ void Open(const char* how)
 void Cancel(const char* how)
 {
     std::lock_guard lock(g_mutex);
-    if (g_box != Box::Open)
+    if (g_box != Box::Open || (g_notice && GetTickCount64() - g_changedAt < kGuardMs))
         return;
     g_box = Box::Closed;
     g_closes++;
@@ -66,6 +70,8 @@ void Cancel(const char* how)
 
 void Confirm(const char* how)
 {
+    if (g_notice) // (OK)
+        return Cancel(how);
     std::lock_guard lock(g_mutex);
     if (g_box != Box::Open || GetTickCount64() - g_changedAt < kGuardMs)
         return;
@@ -88,6 +94,18 @@ std::mutex g_userMutex;
 User g_users[4];
 
 void Thread();
+}
+
+void ShowNotice(const wchar_t* title, const wchar_t* text)
+{
+    std::lock_guard lock(g_mutex);
+    if (g_box == Box::Quitting)
+        return;
+    g_noticeTitle = title;
+    g_noticeText = text;
+    g_changedAt = GetTickCount64();
+    g_notice = true;
+    g_box = Box::Open;
 }
 
 bool QuitPromptInput(uint32_t user, uint16_t& buttons)
@@ -190,11 +208,23 @@ void Paint(HDC dc, const Layout& l, Box box, int hover)
     Fill(dc, { edge, edge, l.w - edge, l.h - edge }, RGB(14, 16, 22));
     SetBkMode(dc, TRANSPARENT);
     HFONT title = Font(l.Px(26), FW_SEMIBOLD), text = Font(l.Px(17), FW_NORMAL), button = Font(l.Px(17), FW_SEMIBOLD);
-    Text(dc, title, RGB(255, 255, 255), L"Quit to desktop?", { pad, l.Px(20), l.w - pad, l.Px(58) }, DT_LEFT | DT_SINGLELINE);
-    Text(dc, text, RGB(190, 196, 206), L"Anything the game has not saved yet is lost.", { pad, l.Px(64), l.w - pad, l.quit.top - l.Px(8) },
+    std::wstring heading = L"Quit to desktop?", body = L"Anything the game has not saved yet is lost.";
+    const bool notice = g_notice;
+    if (notice)
+    {
+        std::lock_guard lock(g_mutex);
+        heading = g_noticeTitle, body = g_noticeText;
+    }
+    Text(dc, title, RGB(255, 255, 255), heading.c_str(), { pad, l.Px(20), l.w - pad, l.Px(58) }, DT_LEFT | DT_SINGLELINE);
+    Text(dc, text, RGB(190, 196, 206), body.c_str(), { pad, l.Px(64), l.w - pad, l.quit.top - l.Px(8) },
         DT_LEFT | DT_WORDBREAK);
     if (box == Box::Quitting)
         Text(dc, button, RGB(255, 170, 40), L"Closing…", { pad, l.quit.top, l.w - pad, l.quit.bottom }, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    else if (notice)
+    {
+        Fill(dc, l.cancel, hover == 2 ? RGB(255, 172, 70) : RGB(255, 140, 0));
+        Text(dc, button, RGB(20, 14, 4), L"OK   ·   A / Enter", l.cancel, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    }
     else
     {
         Fill(dc, l.quit, hover == 1 ? RGB(255, 172, 70) : RGB(255, 140, 0));

@@ -13,6 +13,8 @@
 // TString: 16-byte header (next, tt, marked, reserved, hash, len at +0x0C), then the characters.
 #define PGR3_LUAD_THROW sub_8233D9D0
 //
+// Geometry Wars: 823750B8 (lua_State): the UI's launch function (hooks/geometry_wars.cpp); XLaunchNewImage 823C78F8.
+//
 // Race, AI and game clock (session 3; src/hooks/ai_player.cpp, frame_time.cpp, grid_test.cpp):
 //   car build     82178CB8 (car, entry): once per car as a race is built; entry+64 index, +68 type (0 player,
 //                 1 opponent, 4 display car), copied to car+9128 / car+9124.

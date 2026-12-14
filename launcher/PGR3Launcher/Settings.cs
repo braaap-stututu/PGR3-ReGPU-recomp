@@ -87,6 +87,8 @@ public sealed class GameSettings
     public string Renderer { get; set; } = "vulkan";   // renderer: vulkan (main) | d3d12; launcher only, picks the pgr3.exe build (Paths.Exe)
     public static readonly string[] Renderers = ["vulkan", "d3d12"];
     public string Gpu { get; set; } = "";             // gpu: the graphics card by name (ReGPU's REGPU_ADAPTER); "" = Windows' choice
+    public int Monitor { get; set; }                   // monitor: the display's Windows number (\\.\DISPLAY<n>, REGPU_MONITOR); 0 = the main one
+    public int Brightness { get; set; } = 100;         // brightness: percent, 100 = the game's own (REGPU_BRIGHTNESS); Vulkan only
     public string Upscaler { get; set; } = "off";
     public int Upscale { get; set; } = 1;              // upscale_quality: 0 native .. 4 ultra performance
     public int Sharpening { get; set; } = 50;          // percent; settings.ini holds 0-1
@@ -160,7 +162,7 @@ public sealed class GameSettings
     public int BikeRotation { get; set; }
     public Dictionary<string, int> Ffb { get; set; } = FfbKeys.ToDictionary(k => k, k => k == "rumble" ? 0 : 100);
 
-    static readonly string[] Known = ["profile", "renderer", "gpu", "resolution", "aspect", "fullscreen", "vsync", "max_fps", "msaa", "aa", "ssaa", "eqaa",
+    static readonly string[] Known = ["profile", "renderer", "gpu", "monitor", "brightness", "resolution", "aspect", "fullscreen", "vsync", "max_fps", "msaa", "aa", "ssaa", "eqaa",
         "upscaler", "upscale_quality", "sharpness", "language", "perf_preset", "fps_panel", "perf_log_light", "aniso_from_game",
         "shader_compiler", "vram_upload_ring", "async_present", "anisotropy", "hide_shader_overlay", "timer", "perf_log", "draw_workers",
         "debug_server", "quit_box", "pin_threads", "game_folder",
@@ -188,6 +190,8 @@ public sealed class GameSettings
                 case "ssaa": s.Ssaa = Options.Ssaa.Any(x => x.Value == v) ? v : "1"; break;
                 case "eqaa": s.Eqaa = v == "1"; break;
                 case "gpu": s.Gpu = v; break;
+                case "monitor": s.Monitor = int.TryParse(v, out var mon) && mon > 0 ? mon : 0; break;
+                case "brightness": s.Brightness = int.TryParse(v, out var bright) ? Math.Clamp(bright, 50, 200) : 100; break;
                 case "renderer": s.Renderer = Renderers.Contains(v) ? v : "vulkan"; break;
                 case "upscaler": s.Upscaler = Options.Upscalers.Any(u => u.Value == v) ? v : "off"; break;
                 case "upscale_quality": s.Upscale = int.TryParse(v, out var q) ? Math.Clamp(q, 0, 4) : 1; break;
@@ -277,6 +281,7 @@ public sealed class GameSettings
         sb.Append("aa=" + (Options.Aa.Any(x => x.Value == Aa) ? Aa : "off") + "\nssaa=" + (Options.Ssaa.Any(x => x.Value == Ssaa) ? Ssaa : "1") + "\neqaa=" + B(Eqaa) + "\n");
         sb.Append($"renderer={(Renderers.Contains(Renderer) ? Renderer : "vulkan")}\n");
         sb.Append($"gpu={new string(Gpu.Where(c => !char.IsControl(c) && c != '=').ToArray()).Trim()}\n");
+        sb.Append($"monitor={Math.Max(0, Monitor)}\nbrightness={Math.Clamp(Brightness, 50, 200)}\n");
         sb.Append($"upscaler={(Options.Upscalers.Any(u => u.Value == Upscaler) ? Upscaler : "off")}\nupscale_quality={Math.Clamp(Upscale, 0, 4)}\nsharpness={sharp}\n");
         sb.Append($"language={Language}\n");
         sb.Append($"perf_preset={(PerfPresets.Contains(PerfPreset) ? PerfPreset : "off")}\n");
@@ -418,12 +423,47 @@ public static class Options
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     static extern bool EnumDisplaySettingsW(string? device, int mode, ref DEVMODE dm);
 
-    /// <summary>The primary display's modes from 1280x720 up, smallest first.</summary>
-    public static List<string> Resolutions()
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct DISPLAY_DEVICE
+    {
+        public int cb;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string DeviceName;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string DeviceString;
+        public int StateFlags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string DeviceID;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string DeviceKey;
+    }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern bool EnumDisplayDevicesW(string? device, uint index, ref DISPLAY_DEVICE dd, uint flags);
+
+    const string DisplayPrefix = @"\\.\DISPLAY";
+    static string? DisplayDevice(int monitor) => monitor > 0 ? DisplayPrefix + monitor : null;
+
+    /// <summary>The connected displays: the number in their Windows device name, and a name with the current size.</summary>
+    public static List<(int Number, string Name)> Displays()
+    {
+        var list = new List<(int, string)>();
+        var dd = new DISPLAY_DEVICE { cb = Marshal.SizeOf<DISPLAY_DEVICE>() };
+        for (uint i = 0; EnumDisplayDevicesW(null, i, ref dd, 0); i++)
+        {
+            const int attached = 1, primary = 4;
+            if ((dd.StateFlags & attached) == 0 || !dd.DeviceName.StartsWith(DisplayPrefix) || !int.TryParse(dd.DeviceName[DisplayPrefix.Length..], out var n)) continue;
+            var mon = new DISPLAY_DEVICE { cb = dd.cb };
+            var name = EnumDisplayDevicesW(dd.DeviceName, 0, ref mon, 0) && mon.DeviceString.Length > 0 ? mon.DeviceString : "Display";
+            var dm = new DEVMODE { dmSize = (short)Marshal.SizeOf<DEVMODE>() };
+            var size = EnumDisplaySettingsW(dd.DeviceName, -1 /* current */, ref dm) ? $", {dm.dmPelsWidth} × {dm.dmPelsHeight}" : "";
+            list.Add((n, $"{n}: {name}{size}{((dd.StateFlags & primary) != 0 ? " (main)" : "")}"));
+        }
+        return list;
+    }
+
+    /// <summary>The main display's modes, and the chosen one's, from 1280x720 up, smallest first.</summary>
+    public static List<string> Resolutions(int monitor = 0)
     {
         var set = new HashSet<(int, int)> { (1280, 720) };
         var dm = new DEVMODE { dmSize = (short)Marshal.SizeOf<DEVMODE>() };
-        for (int i = 0; EnumDisplaySettingsW(null, i, ref dm); i++)
+        foreach (var device in new[] { null, DisplayDevice(monitor) }.Distinct())
+        for (int i = 0; EnumDisplaySettingsW(device, i, ref dm); i++)
             if (dm.dmPelsWidth >= 1280 && dm.dmPelsHeight >= 720) set.Add((dm.dmPelsWidth, dm.dmPelsHeight));
         return set.OrderBy(m => (long)m.Item1 * m.Item2).Select(m => $"{m.Item1}x{m.Item2}").ToList();
     }
